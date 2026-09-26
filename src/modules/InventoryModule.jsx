@@ -22,6 +22,7 @@ import { generateBarcode } from "../lib/barcode";
 import { useAuth } from "../contexts/AuthContext";
 import { formatMoney } from "../utils/currency";
 import ImportExcelModal from "../components/ImportExcelModal";
+import { parseExcelDateCell } from "../utils/importExcel";
 
 // ── Plantilla de importación por Excel ───────────────────────────────────
 // Encabezados EXACTOS que debe traer el archivo (fila 1). "SKU / Código" y
@@ -37,29 +38,53 @@ import ImportExcelModal from "../components/ImportExcelModal";
 // Plantilla para importar productos de INVENTARIO. Soporta hasta 3
 // presentaciones de venta por producto — "Unidad" (siempre, columnas base)
 // más "Presentación 2" y "Presentación 3" (opcionales, ej. "Pack" y "Caja"),
-// cada una con su PROPIO multiplicador, precio y código de barras — mismo
-// modelo que el editor manual de "Nuevo Producto" (PresentationsEditor /
-// packaging.js). Para usar una presentación extra hay que completar SU
-// nombre Y su multiplicador juntos; si el precio se deja vacío, se calcula
-// como precio unitario × multiplicador (sin descuento por volumen propio).
+// cada una con su PROPIO multiplicador, precio, código de barras Y STOCK
+// INICIAL — mismo modelo que "Nuevo Producto" manual (ver el bloque "Stock"
+// del JSX y PresentationsEditor / packaging.js): en la vida real el stock
+// casi nunca llega en una sola presentación (ej. 5 cajas cerradas + 3 packs
+// sueltos + 10 unidades sueltas), así que cada presentación tiene su propia
+// columna de stock y todas se SUMAN (cantidad × multiplicador) para dar el
+// stock total en unidades base — ver parseProductImportRows. Para usar una
+// presentación extra hay que completar SU nombre Y su multiplicador juntos;
+// si el precio se deja vacío, se calcula como precio unitario ×
+// multiplicador (sin descuento por volumen propio); si su columna de stock
+// se deja vacía, esa presentación simplemente no aporta stock (no es
+// obligatorio tener mercadería en las 3 presentaciones a la vez).
+// "Fecha de Vencimiento" / "Fecha de Ingreso" (al final, ambas opcionales)
+// crean UN lote de caducidad para el producto (mismo modelo que
+// ExpiryLotsEditor / product_expiry_lots — ver importInventoryRow) con
+// catalog='inventario' y el ID que Supabase le asigna al producto recién
+// creado (no existe antes de importar la fila, así que el lote se crea
+// DESPUÉS, no junto con el producto). Si se necesitan varios lotes con
+// caducidades distintas para el mismo producto, hay que cargarlo por Excel
+// con uno solo y agregar los demás a mano desde "Editar Producto". Acepta
+// fecha real de Excel o texto "AAAA-MM-DD" / "DD/MM/AAAA" (ver
+// parseExcelDateCell en utils/importExcel.js).
 const PRODUCT_IMPORT_HEADERS = [
   "SKU / Código", "Nombre", "Descripción", "Categoría", "Tipo (Unidad/Peso)",
-  "Precio de Venta", "Costo", "Stock Inicial", "Stock Mínimo",
+  "Precio de Venta", "Costo", "Stock Inicial (Unidad)", "Stock Mínimo",
   "Código de Barras (Unidad)",
-  "Nombre Presentación 2", "Multiplicador Presentación 2", "Precio Presentación 2", "Código de Barras Presentación 2",
-  "Nombre Presentación 3", "Multiplicador Presentación 3", "Precio Presentación 3", "Código de Barras Presentación 3",
+  "Nombre Presentación 2", "Multiplicador Presentación 2", "Precio Presentación 2", "Stock Inicial Presentación 2", "Código de Barras Presentación 2",
+  "Nombre Presentación 3", "Multiplicador Presentación 3", "Precio Presentación 3", "Stock Inicial Presentación 3", "Código de Barras Presentación 3",
+  "Fecha de Vencimiento", "Fecha de Ingreso",
 ];
 const PRODUCT_IMPORT_EXAMPLE = [
-  { "SKU / Código": "001", "Nombre": "Coca Cola 500ml", "Descripción": "Bebida gaseosa", "Categoría": "Bebidas", "Tipo (Unidad/Peso)": "Unidad", "Precio de Venta": 3.5, "Costo": 2.2, "Stock Inicial": 48, "Stock Mínimo": 10, "Código de Barras (Unidad)": "",
-    "Nombre Presentación 2": "Pack", "Multiplicador Presentación 2": 6, "Precio Presentación 2": 19, "Código de Barras Presentación 2": "",
-    "Nombre Presentación 3": "Caja", "Multiplicador Presentación 3": 24, "Precio Presentación 3": 72, "Código de Barras Presentación 3": "" },
-  { "SKU / Código": "", "Nombre": "Azúcar Rubia (a granel)", "Descripción": "", "Categoría": "Abarrotes", "Tipo (Unidad/Peso)": "Peso", "Precio de Venta": 4.5, "Costo": 3.2, "Stock Inicial": 25.5, "Stock Mínimo": 5, "Código de Barras (Unidad)": "",
-    "Nombre Presentación 2": "", "Multiplicador Presentación 2": "", "Precio Presentación 2": "", "Código de Barras Presentación 2": "",
-    "Nombre Presentación 3": "", "Multiplicador Presentación 3": "", "Precio Presentación 3": "", "Código de Barras Presentación 3": "" },
-  { "SKU / Código": "", "Nombre": "Galleta de Chocolate", "Descripción": "", "Categoría": "Snacks", "Tipo (Unidad/Peso)": "Unidad", "Precio de Venta": 1, "Costo": 0.5, "Stock Inicial": 60, "Stock Mínimo": 12, "Código de Barras (Unidad)": "",
-    "Nombre Presentación 2": "Pack", "Multiplicador Presentación 2": 6, "Precio Presentación 2": 5, "Código de Barras Presentación 2": "",
-    "Nombre Presentación 3": "", "Multiplicador Presentación 3": "", "Precio Presentación 3": "", "Código de Barras Presentación 3": "" },
+  // 10 unidades sueltas + 3 Packs (×6 = 18) + 5 Cajas (×24 = 120) = 148 en total.
+  { "SKU / Código": "001", "Nombre": "Coca Cola 500ml", "Descripción": "Bebida gaseosa", "Categoría": "Bebidas", "Tipo (Unidad/Peso)": "Unidad", "Precio de Venta": 3.5, "Costo": 2.2, "Stock Inicial (Unidad)": 10, "Stock Mínimo": 10, "Código de Barras (Unidad)": "",
+    "Nombre Presentación 2": "Pack", "Multiplicador Presentación 2": 6, "Precio Presentación 2": 19, "Stock Inicial Presentación 2": 3, "Código de Barras Presentación 2": "",
+    "Nombre Presentación 3": "Caja", "Multiplicador Presentación 3": 24, "Precio Presentación 3": 72, "Stock Inicial Presentación 3": 5, "Código de Barras Presentación 3": "",
+    "Fecha de Vencimiento": "", "Fecha de Ingreso": "" },
+  { "SKU / Código": "", "Nombre": "Azúcar Rubia (a granel)", "Descripción": "", "Categoría": "Abarrotes", "Tipo (Unidad/Peso)": "Peso", "Precio de Venta": 4.5, "Costo": 3.2, "Stock Inicial (Unidad)": 25.5, "Stock Mínimo": 5, "Código de Barras (Unidad)": "",
+    "Nombre Presentación 2": "", "Multiplicador Presentación 2": "", "Precio Presentación 2": "", "Stock Inicial Presentación 2": "", "Código de Barras Presentación 2": "",
+    "Nombre Presentación 3": "", "Multiplicador Presentación 3": "", "Precio Presentación 3": "", "Stock Inicial Presentación 3": "", "Código de Barras Presentación 3": "",
+    "Fecha de Vencimiento": "", "Fecha de Ingreso": "" },
+  // 12 unidades sueltas + 8 Packs (×6 = 48) = 60 en total — con lote de vencimiento.
+  { "SKU / Código": "", "Nombre": "Galleta de Chocolate", "Descripción": "", "Categoría": "Snacks", "Tipo (Unidad/Peso)": "Unidad", "Precio de Venta": 1, "Costo": 0.5, "Stock Inicial (Unidad)": 12, "Stock Mínimo": 12, "Código de Barras (Unidad)": "",
+    "Nombre Presentación 2": "Pack", "Multiplicador Presentación 2": 6, "Precio Presentación 2": 5, "Stock Inicial Presentación 2": 8, "Código de Barras Presentación 2": "",
+    "Nombre Presentación 3": "", "Multiplicador Presentación 3": "", "Precio Presentación 3": "", "Stock Inicial Presentación 3": "", "Código de Barras Presentación 3": "",
+    "Fecha de Vencimiento": "2026-12-31", "Fecha de Ingreso": "2026-09-26" },
 ];
+
 
 // Plantilla para importar productos de ALMACÉN (independiente de la de
 // Inventario — ver PRODUCT_IMPORT_HEADERS de arriba). "Ubicación" debe
@@ -68,16 +93,23 @@ const PRODUCT_IMPORT_EXAMPLE = [
 // por Pack" son opcionales — si se llenan AMBAS, reemplazan a "Unidades
 // por Empaque" (se calcula el total = una × la otra, igual que en el alta
 // manual); si se dejan vacías, se usa "Unidades por Empaque" directo como
-// antes.
+// antes. "Fecha de Vencimiento" / "Fecha de Ingreso" (opcionales) crean UN
+// lote de caducidad para el producto — mismo mecanismo que en la plantilla
+// de Inventario (catalog='almacen' esta vez, ver importWarehouseRow), con
+// cantidad = "Cantidad de Empaques" de la fila (acá el stock siempre se
+// cuenta en empaques completos, nunca en unidades sueltas — ver
+// ProductosTab.jsx). Acepta fecha real de Excel o texto "AAAA-MM-DD" /
+// "DD/MM/AAAA" (ver parseExcelDateCell en utils/importExcel.js).
 const WAREHOUSE_IMPORT_HEADERS = [
   "Nombre", "SKU / Código", "Nombre de Unidad de Empaque",
   "Unidades por Empaque", "Packs por Caja", "Unidades por Pack",
   "Precio de cada Empaque", "Cantidad de Empaques", "Descripción", "Ubicación",
+  "Fecha de Vencimiento", "Fecha de Ingreso",
 ];
 const WAREHOUSE_IMPORT_EXAMPLE = [
-  { "Nombre": "Coca Cola 500ml", "SKU / Código": "", "Nombre de Unidad de Empaque": "Caja", "Unidades por Empaque": 24, "Packs por Caja": "", "Unidades por Pack": "", "Precio de cada Empaque": 50, "Cantidad de Empaques": 5, "Descripción": "", "Ubicación": "Zona A" },
-  { "Nombre": "Arroz Extra 1kg", "SKU / Código": "", "Nombre de Unidad de Empaque": "Saco", "Unidades por Empaque": 12, "Packs por Caja": "", "Unidades por Pack": "", "Precio de cada Empaque": 42, "Cantidad de Empaques": 3, "Descripción": "", "Ubicación": "Zona A" },
-  { "Nombre": "Galleta de Chocolate", "SKU / Código": "", "Nombre de Unidad de Empaque": "Caja", "Unidades por Empaque": "", "Packs por Caja": 10, "Unidades por Pack": 6, "Precio de cada Empaque": 45, "Cantidad de Empaques": 8, "Descripción": "", "Ubicación": "Zona A" },
+  { "Nombre": "Coca Cola 500ml", "SKU / Código": "", "Nombre de Unidad de Empaque": "Caja", "Unidades por Empaque": 24, "Packs por Caja": "", "Unidades por Pack": "", "Precio de cada Empaque": 50, "Cantidad de Empaques": 5, "Descripción": "", "Ubicación": "Zona A", "Fecha de Vencimiento": "", "Fecha de Ingreso": "" },
+  { "Nombre": "Arroz Extra 1kg", "SKU / Código": "", "Nombre de Unidad de Empaque": "Saco", "Unidades por Empaque": 12, "Packs por Caja": "", "Unidades por Pack": "", "Precio de cada Empaque": 42, "Cantidad de Empaques": 3, "Descripción": "", "Ubicación": "Zona A", "Fecha de Vencimiento": "2027-01-15", "Fecha de Ingreso": "2026-09-26" },
+  { "Nombre": "Galleta de Chocolate", "SKU / Código": "", "Nombre de Unidad de Empaque": "Caja", "Unidades por Empaque": "", "Packs por Caja": 10, "Unidades por Pack": 6, "Precio de cada Empaque": 45, "Cantidad de Empaques": 8, "Descripción": "", "Ubicación": "Zona A", "Fecha de Vencimiento": "", "Fecha de Ingreso": "" },
 ];
 import { calcProfit, calcMarginPercent } from "../utils/finance";
 import { getExpirySummary, getExpiryLabel, getExpiryBadgeClass, groupLotsByProduct } from "../utils/expiry";
@@ -297,7 +329,6 @@ const InventoryModule = ({
       }
       usedInBatch.add(sku.toLowerCase());
 
-      const stock    = Number(raw["Stock Inicial"]) || 0;
       const minStock = Number(raw["Stock Mínimo"]) || 4;
       const cost     = Number(raw["Costo"]) || 0;
       const barcode  = String(raw["Código de Barras (Unidad)"] ?? "").trim() || generateBarcode();
@@ -307,22 +338,44 @@ const InventoryModule = ({
       const tipoRaw = String(raw["Tipo (Unidad/Peso)"] ?? "").trim().toLowerCase();
       const unitType = tipoRaw.startsWith("peso") ? "peso" : "unidad";
 
+      // Stock — un total por presentación (Unidad + cada Presentación 2/3
+      // que se use), igual que "Nuevo Producto" manual (ver el bloque
+      // "Stock" del JSX / handleAddProduct): se van sumando cantidad ×
+      // multiplicador de cada columna de stock que venga con datos. La
+      // columna de la Unidad siempre suma tal cual (multiplicador 1); las
+      // de Presentación 2/3 se resuelven más abajo, junto con el resto de
+      // sus columnas, porque ahí ya se sabe si esa presentación se usa.
+      let stock = Number(raw["Stock Inicial (Unidad)"]) || 0;
+
       // Presentaciones — "Unidad"/"Kg" siempre; "Presentación 2"/"Presentación
       // 3" son opcionales (el usuario les pone el nombre que quiera: Pack,
       // Caja, Media Docena, Bolsa 5kg...), cada una con su propio
-      // multiplicador, precio y código de barras — mismo modelo que "Nuevo
-      // Producto" manual (PresentationsEditor / packaging.js), a diferencia
-      // de la versión anterior de este import que solo soportaba un
-      // "Empaque" fijo. Si el precio de una presentación extra se deja
-      // vacío, se calcula como precio unitario × multiplicador (sin
-      // descuento por volumen propio) — mismo criterio que el alta manual.
+      // multiplicador, precio, código de barras Y stock inicial — mismo
+      // modelo que "Nuevo Producto" manual (PresentationsEditor /
+      // packaging.js), a diferencia de la versión anterior de este import
+      // que solo soportaba un "Empaque" fijo. Si el precio de una
+      // presentación extra se deja vacío, se calcula como precio unitario ×
+      // multiplicador (sin descuento por volumen propio) — mismo criterio
+      // que el alta manual.
       const presentations = [
         { id: makePresentationId(), name: unitType === "peso" ? "Kg" : "Unidad", multiplier: 1, price, barcode },
       ];
       for (const n of [2, 3]) {
         const presName = String(raw[`Nombre Presentación ${n}`] ?? "").trim();
         const presMultiplier = Number(raw[`Multiplicador Presentación ${n}`]) || 0;
-        if (!presName && !presMultiplier) continue; // esta presentación extra no se usó en esta fila
+        const presStockRaw = raw[`Stock Inicial Presentación ${n}`];
+        const presStock = Number(presStockRaw) || 0;
+        if (!presName && !presMultiplier) {
+          // Esta presentación extra no se usó en esta fila — pero si de
+          // todos modos trae un stock inicial cargado, es casi seguro un
+          // despiste del usuario (llenó la columna de stock y se olvidó del
+          // nombre/multiplicador) y ese stock se perdería en silencio si no
+          // se avisa.
+          if (presStockRaw !== "" && presStockRaw != null && presStock !== 0) {
+            return { ok: false, label, error: `Pusiste stock inicial en "Stock Inicial Presentación ${n}" pero no completaste su nombre y multiplicador.` };
+          }
+          continue;
+        }
         if (!presName || !presMultiplier) {
           return { ok: false, label, error: `"Presentación ${n}": completa el nombre y el multiplicador juntos, o deja ambas columnas vacías.` };
         }
@@ -333,6 +386,7 @@ const InventoryModule = ({
           price: presPrice > 0 ? presPrice : price * presMultiplier,
           barcode: presBarcode || generateBarcode(),
         });
+        stock += presStock * presMultiplier;
       }
 
       // Mismas reglas que el formulario manual (multiplicadores y códigos
@@ -342,6 +396,17 @@ const InventoryModule = ({
       if (!presCheck.ok) return { ok: false, label, error: presCheck.error };
 
       const { packQty } = deriveLegacyFieldsFromPresentations(presentations);
+
+      // Fecha de vencimiento (opcional) — si viene, se crea UN lote de
+      // caducidad para este producto DESPUÉS de crearlo (ver
+      // importInventoryRow más abajo: recién ahí se conoce el ID que
+      // Supabase le asigna). parseExcelDateCell devuelve null si la celda
+      // trae texto que no pudo interpretar como fecha — eso sí es un error
+      // de la fila (mejor avisar que adivinar o guardar una fecha vacía).
+      const expiryDate = parseExcelDateCell(raw["Fecha de Vencimiento"]);
+      if (expiryDate === null) return { ok: false, label, error: 'La columna "Fecha de Vencimiento" no se pudo leer — usa el formato AAAA-MM-DD o DD/MM/AAAA.' };
+      const entryDate = parseExcelDateCell(raw["Fecha de Ingreso"]);
+      if (entryDate === null) return { ok: false, label, error: 'La columna "Fecha de Ingreso" no se pudo leer — usa el formato AAAA-MM-DD o DD/MM/AAAA.' };
 
       return {
         ok: true,
@@ -353,6 +418,7 @@ const InventoryModule = ({
           price, cost, stock, minStock,
           packQty,
           barcode, presentations, unitType,
+          expiryDate, entryDate,
         },
       };
     });
@@ -363,7 +429,7 @@ const InventoryModule = ({
   // "Compra" auditada si trae costo (para que cuente como Egreso real en
   // el Historial), o como "Ajuste +" si no trae costo.
   async function importInventoryRow(values) {
-    const { stock, cost, ...rest } = values;
+    const { stock, cost, expiryDate, entryDate, ...rest } = values;
     const newProductId = await addProduct(companyId, { ...rest, cost, stock: 0, status: "Agotado" });
     if (stock > 0 && cost > 0) {
       await recordPurchase(companyId, {
@@ -375,6 +441,19 @@ const InventoryModule = ({
       });
     } else if (stock > 0) {
       await adjustProductStock(companyId, newProductId, { type: "add", qty: stock, user: userName });
+    }
+    // Lote de caducidad — igual que "Nuevo Producto" manual (ver
+    // ExpiryLotsEditor / syncExpiryLots), pero acá va DESPUÉS de crear el
+    // producto porque product_expiry_lots necesita el ID real que Supabase
+    // le asignó (ver 0023_product_expiry_lots.sql: catalog + product_id).
+    // qty del lote = el stock total de la fila (se asume, como es lo más
+    // común, que todo lo que entra en esta importación es del mismo lote).
+    if (expiryDate) {
+      await addExpiryLot(companyId, {
+        catalog: "inventario", productId: newProductId,
+        expiryDate, entryDate: entryDate || null,
+        qty: stock > 0 ? stock : null,
+      });
     }
   }
 
@@ -422,6 +501,14 @@ const InventoryModule = ({
       }
       usedInBatch.add(sku.toLowerCase());
 
+      // Fecha de vencimiento (opcional) — igual que en Inventario: se crea
+      // UN lote de caducidad para este producto DESPUÉS de crearlo (ver
+      // importWarehouseRow, que recién ahí conoce el ID real del producto).
+      const expiryDate = parseExcelDateCell(raw["Fecha de Vencimiento"]);
+      if (expiryDate === null) return { ok: false, label, error: 'La columna "Fecha de Vencimiento" no se pudo leer — usa el formato AAAA-MM-DD o DD/MM/AAAA.' };
+      const entryDate = parseExcelDateCell(raw["Fecha de Ingreso"]);
+      if (entryDate === null) return { ok: false, label, error: 'La columna "Fecha de Ingreso" no se pudo leer — usa el formato AAAA-MM-DD o DD/MM/AAAA.' };
+
       return {
         ok: true,
         label: `${name} (SKU ${sku})`,
@@ -430,6 +517,7 @@ const InventoryModule = ({
           packsPerCase: packsPerCase || null, unitsPerPack: unitsPerPack || null,
           description: String(raw["Descripción"] ?? "").trim(),
           locationId: loc.id, locationName: loc.name,
+          expiryDate, entryDate,
         },
       };
     });
@@ -438,7 +526,7 @@ const InventoryModule = ({
   // Mismo criterio que Inventario: con costo → "Compra" auditada (cuenta
   // como Egreso); sin costo → "Ajuste +" (entrada de stock sin monto).
   async function importWarehouseRow(values) {
-    const { packCount, unitPrice, locationId, locationName, packsPerCase, unitsPerPack, ...rest } = values;
+    const { packCount, unitPrice, locationId, locationName, packsPerCase, unitsPerPack, expiryDate, entryDate, ...rest } = values;
     const newProductId = await addWarehouseProduct(companyId, {
       name: rest.name, sku: rest.sku, description: rest.description,
       packName: rest.packName, packQty: rest.packQty, unitPrice: unitPrice || null,
@@ -461,6 +549,18 @@ const InventoryModule = ({
         toLocationId: locationId, toLocationName: locationName,
         reason: "Stock inicial (importado desde Excel)", userName,
         packName: rest.packName, packQty: rest.packQty,
+      });
+    }
+    // Lote de caducidad — mismo mecanismo que Inventario (ver
+    // importInventoryRow) pero con catalog='almacen' (0023_product_
+    // expiry_lots.sql: product_id apunta a warehouse_products acá). qty del
+    // lote = "Cantidad de Empaques" de la fila, porque en Almacén el stock
+    // siempre se cuenta en empaques completos (ver ProductosTab.jsx).
+    if (expiryDate) {
+      await addExpiryLot(companyId, {
+        catalog: "almacen", productId: newProductId,
+        expiryDate, entryDate: entryDate || null,
+        qty: packCount > 0 ? packCount : null,
       });
     }
   }
