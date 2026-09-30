@@ -25,8 +25,8 @@ const PresentationsEditor = ({ presentations, onChange, currencySymbol, onScanRe
         <div>
           <p className="text-[10px] text-slate-500 uppercase tracking-wider">Presentaciones de venta</p>
           <p className="text-[10px] text-slate-500 mt-0.5">
-            Cada una con su propio precio y código de barras — todas descuentan del mismo stock en {unitWord}
-            {unitType === "peso" ? " (admite decimales, ej. 0.250)" : ""}.
+            Cada una con su propio precio y código de barras, pero comparten UN SOLO stock en {unitWord}
+            {unitType === "peso" ? " (admite decimales, ej. 0.250)" : ""} — más abajo se carga cuánto hay de cada una y se suman a ese único total.
           </p>
         </div>
         <button type="button" onClick={addRow}

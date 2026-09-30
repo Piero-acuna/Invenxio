@@ -27,7 +27,7 @@ export default function ProductosTab({ warehouseProducts, stockByProduct, locati
   const { companyCurrency } = useAuth();
   const currencySymbol = companyCurrency.currencySymbol;
   const lotsByProduct = useMemo(() => groupLotsByProduct(expiryLots, "almacen"), [expiryLots]);
-  const EMPTY_FORM = { name: "", sku: "", description: "", packName: "", unitType: "unidad", whMode: "packs", packsPerCase: "", unitsPerPack: "", unitPrice: "", expiryLots: [] };
+  const EMPTY_FORM = { name: "", sku: "", description: "", category: "", brand: "", packName: "", unitType: "unidad", whMode: "packs", packsPerCase: "", unitsPerPack: "", unitPrice: "", expiryLots: [] };
   const [showForm, setShowForm] = useState(false);
   const [editItem, setEditItem] = useState(null);
   const [form,     setForm]     = useState(EMPTY_FORM);
@@ -51,7 +51,9 @@ export default function ProductosTab({ warehouseProducts, stockByProduct, locati
     const packsPerCase = p.packsPerCase ?? 1;
     const currentLots = (lotsByProduct[p.id] || []).map(l => ({ id: l.id, entryDate: l.entryDate || "", expiryDate: l.expiryDate || "", qty: l.qty ?? "" }));
     setForm({
-      ...EMPTY_FORM, name: p.name || "", sku: p.sku || "", description: p.description || "", packName: p.packName || "",
+      ...EMPTY_FORM, name: p.name || "", sku: p.sku || "", description: p.description || "",
+      category: p.category || "", brand: p.brand || "",
+      packName: p.packName || "",
       unitType: p.unitType || "unidad",
       // Si el producto ya tiene el desglose guardado (0019_product_
       // presentations_and_case_breakdown.sql) se precarga tal cual. Si es
@@ -93,6 +95,8 @@ export default function ProductosTab({ warehouseProducts, stockByProduct, locati
         name: form.name.trim(),
         sku: form.sku.trim(),
         description: form.description.trim(),
+        category: form.category.trim() || null,
+        brand: form.brand.trim() || null,
         packName,
         packQty: isPeso ? 1 : calcUnitsPerCase(packsPerCase, unitsPerPack),
         // Desglose informativo — packQty (arriba) sigue siendo la única
@@ -179,6 +183,16 @@ export default function ProductosTab({ warehouseProducts, stockByProduct, locati
             <div>
               <label className="text-[10px] text-slate-500 uppercase tracking-wider mb-1 block">Código</label>
               <input value={form.sku} onChange={e => setF("sku", e.target.value)} placeholder="Opcional"
+                className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-xs text-slate-200 placeholder-slate-600 focus:outline-none focus:border-amber-500 transition-colors"/>
+            </div>
+            <div>
+              <label className="text-[10px] text-slate-500 uppercase tracking-wider mb-1 block">Categoría <span className="normal-case font-normal">(opcional)</span></label>
+              <input value={form.category} onChange={e => setF("category", e.target.value)} placeholder="Ej: Bebidas"
+                className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-xs text-slate-200 placeholder-slate-600 focus:outline-none focus:border-amber-500 transition-colors"/>
+            </div>
+            <div>
+              <label className="text-[10px] text-slate-500 uppercase tracking-wider mb-1 block">Marca <span className="normal-case font-normal">(opcional)</span></label>
+              <input value={form.brand} onChange={e => setF("brand", e.target.value)} placeholder="Ej: Coca-Cola"
                 className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-xs text-slate-200 placeholder-slate-600 focus:outline-none focus:border-amber-500 transition-colors"/>
             </div>
             {/* ¿Cómo se vende? — "peso" es para granel a balanza (arroz,

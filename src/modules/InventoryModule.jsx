@@ -61,7 +61,7 @@ import { parseExcelDateCell } from "../utils/importExcel";
 // fecha real de Excel o texto "AAAA-MM-DD" / "DD/MM/AAAA" (ver
 // parseExcelDateCell en utils/importExcel.js).
 const PRODUCT_IMPORT_HEADERS = [
-  "SKU / Código", "Nombre", "Descripción", "Categoría", "Tipo (Unidad/Peso)",
+  "SKU / Código", "Nombre", "Descripción", "Categoría", "Marca", "Tipo (Unidad/Peso)",
   "Precio de Venta", "Costo", "Stock Inicial (Unidad)", "Stock Mínimo",
   "Código de Barras (Unidad)",
   "Nombre Presentación 2", "Multiplicador Presentación 2", "Precio Presentación 2", "Stock Inicial Presentación 2", "Código de Barras Presentación 2",
@@ -70,16 +70,16 @@ const PRODUCT_IMPORT_HEADERS = [
 ];
 const PRODUCT_IMPORT_EXAMPLE = [
   // 10 unidades sueltas + 3 Packs (×6 = 18) + 5 Cajas (×24 = 120) = 148 en total.
-  { "SKU / Código": "001", "Nombre": "Coca Cola 500ml", "Descripción": "Bebida gaseosa", "Categoría": "Bebidas", "Tipo (Unidad/Peso)": "Unidad", "Precio de Venta": 3.5, "Costo": 2.2, "Stock Inicial (Unidad)": 10, "Stock Mínimo": 10, "Código de Barras (Unidad)": "",
+  { "SKU / Código": "001", "Nombre": "Coca Cola 500ml", "Descripción": "Bebida gaseosa", "Categoría": "Bebidas", "Marca": "Coca-Cola", "Tipo (Unidad/Peso)": "Unidad", "Precio de Venta": 3.5, "Costo": 2.2, "Stock Inicial (Unidad)": 10, "Stock Mínimo": 10, "Código de Barras (Unidad)": "",
     "Nombre Presentación 2": "Pack", "Multiplicador Presentación 2": 6, "Precio Presentación 2": 19, "Stock Inicial Presentación 2": 3, "Código de Barras Presentación 2": "",
     "Nombre Presentación 3": "Caja", "Multiplicador Presentación 3": 24, "Precio Presentación 3": 72, "Stock Inicial Presentación 3": 5, "Código de Barras Presentación 3": "",
     "Fecha de Vencimiento": "", "Fecha de Ingreso": "" },
-  { "SKU / Código": "", "Nombre": "Azúcar Rubia (a granel)", "Descripción": "", "Categoría": "Abarrotes", "Tipo (Unidad/Peso)": "Peso", "Precio de Venta": 4.5, "Costo": 3.2, "Stock Inicial (Unidad)": 25.5, "Stock Mínimo": 5, "Código de Barras (Unidad)": "",
+  { "SKU / Código": "", "Nombre": "Azúcar Rubia (a granel)", "Descripción": "", "Categoría": "Abarrotes", "Marca": "", "Tipo (Unidad/Peso)": "Peso", "Precio de Venta": 4.5, "Costo": 3.2, "Stock Inicial (Unidad)": 25.5, "Stock Mínimo": 5, "Código de Barras (Unidad)": "",
     "Nombre Presentación 2": "", "Multiplicador Presentación 2": "", "Precio Presentación 2": "", "Stock Inicial Presentación 2": "", "Código de Barras Presentación 2": "",
     "Nombre Presentación 3": "", "Multiplicador Presentación 3": "", "Precio Presentación 3": "", "Stock Inicial Presentación 3": "", "Código de Barras Presentación 3": "",
     "Fecha de Vencimiento": "", "Fecha de Ingreso": "" },
   // 12 unidades sueltas + 8 Packs (×6 = 48) = 60 en total — con lote de vencimiento.
-  { "SKU / Código": "", "Nombre": "Galleta de Chocolate", "Descripción": "", "Categoría": "Snacks", "Tipo (Unidad/Peso)": "Unidad", "Precio de Venta": 1, "Costo": 0.5, "Stock Inicial (Unidad)": 12, "Stock Mínimo": 12, "Código de Barras (Unidad)": "",
+  { "SKU / Código": "", "Nombre": "Galleta de Chocolate", "Descripción": "", "Categoría": "Snacks", "Marca": "Field", "Tipo (Unidad/Peso)": "Unidad", "Precio de Venta": 1, "Costo": 0.5, "Stock Inicial (Unidad)": 12, "Stock Mínimo": 12, "Código de Barras (Unidad)": "",
     "Nombre Presentación 2": "Pack", "Multiplicador Presentación 2": 6, "Precio Presentación 2": 5, "Stock Inicial Presentación 2": 8, "Código de Barras Presentación 2": "",
     "Nombre Presentación 3": "", "Multiplicador Presentación 3": "", "Precio Presentación 3": "", "Stock Inicial Presentación 3": "", "Código de Barras Presentación 3": "",
     "Fecha de Vencimiento": "2026-12-31", "Fecha de Ingreso": "2026-09-26" },
@@ -101,15 +101,15 @@ const PRODUCT_IMPORT_EXAMPLE = [
 // ProductosTab.jsx). Acepta fecha real de Excel o texto "AAAA-MM-DD" /
 // "DD/MM/AAAA" (ver parseExcelDateCell en utils/importExcel.js).
 const WAREHOUSE_IMPORT_HEADERS = [
-  "Nombre", "SKU / Código", "Nombre de Unidad de Empaque",
+  "Nombre", "SKU / Código", "Categoría", "Marca", "Nombre de Unidad de Empaque",
   "Unidades por Empaque", "Packs por Caja", "Unidades por Pack",
   "Precio de cada Empaque", "Cantidad de Empaques", "Descripción", "Ubicación",
   "Fecha de Vencimiento", "Fecha de Ingreso",
 ];
 const WAREHOUSE_IMPORT_EXAMPLE = [
-  { "Nombre": "Coca Cola 500ml", "SKU / Código": "", "Nombre de Unidad de Empaque": "Caja", "Unidades por Empaque": 24, "Packs por Caja": "", "Unidades por Pack": "", "Precio de cada Empaque": 50, "Cantidad de Empaques": 5, "Descripción": "", "Ubicación": "Zona A", "Fecha de Vencimiento": "", "Fecha de Ingreso": "" },
-  { "Nombre": "Arroz Extra 1kg", "SKU / Código": "", "Nombre de Unidad de Empaque": "Saco", "Unidades por Empaque": 12, "Packs por Caja": "", "Unidades por Pack": "", "Precio de cada Empaque": 42, "Cantidad de Empaques": 3, "Descripción": "", "Ubicación": "Zona A", "Fecha de Vencimiento": "2027-01-15", "Fecha de Ingreso": "2026-09-26" },
-  { "Nombre": "Galleta de Chocolate", "SKU / Código": "", "Nombre de Unidad de Empaque": "Caja", "Unidades por Empaque": "", "Packs por Caja": 10, "Unidades por Pack": 6, "Precio de cada Empaque": 45, "Cantidad de Empaques": 8, "Descripción": "", "Ubicación": "Zona A", "Fecha de Vencimiento": "", "Fecha de Ingreso": "" },
+  { "Nombre": "Coca Cola 500ml", "SKU / Código": "", "Categoría": "Bebidas", "Marca": "Coca-Cola", "Nombre de Unidad de Empaque": "Caja", "Unidades por Empaque": 24, "Packs por Caja": "", "Unidades por Pack": "", "Precio de cada Empaque": 50, "Cantidad de Empaques": 5, "Descripción": "", "Ubicación": "Zona A", "Fecha de Vencimiento": "", "Fecha de Ingreso": "" },
+  { "Nombre": "Arroz Extra 1kg", "SKU / Código": "", "Categoría": "Abarrotes", "Marca": "", "Nombre de Unidad de Empaque": "Saco", "Unidades por Empaque": 12, "Packs por Caja": "", "Unidades por Pack": "", "Precio de cada Empaque": 42, "Cantidad de Empaques": 3, "Descripción": "", "Ubicación": "Zona A", "Fecha de Vencimiento": "2027-01-15", "Fecha de Ingreso": "2026-09-26" },
+  { "Nombre": "Galleta de Chocolate", "SKU / Código": "", "Categoría": "Snacks", "Marca": "Field", "Nombre de Unidad de Empaque": "Caja", "Unidades por Empaque": "", "Packs por Caja": 10, "Unidades por Pack": 6, "Precio de cada Empaque": 45, "Cantidad de Empaques": 8, "Descripción": "", "Ubicación": "Zona A", "Fecha de Vencimiento": "", "Fecha de Ingreso": "" },
 ];
 import { calcProfit, calcMarginPercent } from "../utils/finance";
 import { getExpirySummary, getExpiryLabel, getExpiryBadgeClass, groupLotsByProduct } from "../utils/expiry";
@@ -199,6 +199,12 @@ const InventoryModule = ({
   const [newProd, setNewProd] = useState({
     destino: "inventario", // "inventario" | "almacen"
     name: "", sku: "", description: "",
+    // category / brand — clasificación libre, NUNCA obligatoria, compartida
+    // entre Inventario y Almacén (mismo campo de texto en ambos catálogos —
+    // ver 0025_add_brand_and_warehouse_category.sql). Puramente informativo
+    // por ahora: no se usa para filtrar ni agrupar en ningún listado, solo
+    // se guarda y se muestra.
+    category: "", brand: "",
     // — solo Inventario — "price"/"packQty"/"barcode" YA NO son campos
     // sueltos: se derivan de `presentations` justo antes de guardar (ver
     // handleAddProduct + deriveLegacyFieldsFromPresentations en
@@ -415,6 +421,7 @@ const InventoryModule = ({
           name, sku,
           description: String(raw["Descripción"] ?? "").trim(),
           category:    String(raw["Categoría"] ?? "").trim(),
+          brand:       String(raw["Marca"] ?? "").trim(),
           price, cost, stock, minStock,
           packQty,
           barcode, presentations, unitType,
@@ -516,6 +523,8 @@ const InventoryModule = ({
           name, sku, packName, packQty, unitPrice, packCount,
           packsPerCase: packsPerCase || null, unitsPerPack: unitsPerPack || null,
           description: String(raw["Descripción"] ?? "").trim(),
+          category: String(raw["Categoría"] ?? "").trim(),
+          brand: String(raw["Marca"] ?? "").trim(),
           locationId: loc.id, locationName: loc.name,
           expiryDate, entryDate,
         },
@@ -529,6 +538,7 @@ const InventoryModule = ({
     const { packCount, unitPrice, locationId, locationName, packsPerCase, unitsPerPack, expiryDate, entryDate, ...rest } = values;
     const newProductId = await addWarehouseProduct(companyId, {
       name: rest.name, sku: rest.sku, description: rest.description,
+      category: rest.category || null, brand: rest.brand || null,
       packName: rest.packName, packQty: rest.packQty, unitPrice: unitPrice || null,
       packsPerCase, unitsPerPack,
     });
@@ -577,6 +587,8 @@ const InventoryModule = ({
       name: p.name || "",
       sku: p.sku || "",
       description: p.description || "",
+      category: p.category || "",
+      brand: p.brand || "",
       cost: p.cost ?? "",
       stock: p.stock ?? "",
       // stockByPresentation: igual que en "Nuevo Producto" — un campo por
@@ -667,6 +679,7 @@ const InventoryModule = ({
           name: newProd.name,
           sku: newProd.sku || nextWhSku,
           description: newProd.description || "",
+          category: newProd.category || null, brand: newProd.brand || null,
           packName,
           packQty: totalUnidadesPorCaja,
           // Desglose informativo — packQty (arriba) sigue siendo la única
@@ -695,7 +708,7 @@ const InventoryModule = ({
         });
         setShowNewProd(false);
         setNewProd(p => ({
-          ...p, name: "", sku: nextWhSku, description: "",
+          ...p, name: "", sku: nextWhSku, description: "", category: "", brand: "",
           whMode: "packs", whUnitType: "unidad", whPackName: "Caja", whPacksPerCase: "", whUnitsPerPack: "", whUnitPrice: "", whPackCount: "", whLocationId: "",
           expiryLots: [],
         }));
@@ -749,6 +762,7 @@ const InventoryModule = ({
         name: newProd.name,
         sku,
         description,
+        category: newProd.category || null, brand: newProd.brand || null,
         price: price || 0,
         cost,
         stock: 0,
@@ -780,7 +794,7 @@ const InventoryModule = ({
       }
 
       setShowNewProd(false);
-      setNewProd(p => ({ ...p, name: "", sku: nextSku, description: "", cost: "", stock: "", stockByPresentation: {}, minStock: "4", unitType: "unidad", presentations: buildDefaultPresentations(), expiryLots: [] }));
+      setNewProd(p => ({ ...p, name: "", sku: nextSku, description: "", category: "", brand: "", cost: "", stock: "", stockByPresentation: {}, minStock: "4", unitType: "unidad", presentations: buildDefaultPresentations(), expiryLots: [] }));
     } catch (err) {
       setSaveError(logAndGetErrorMessage(err, "Error al crear producto:"));
     }
@@ -838,6 +852,8 @@ const InventoryModule = ({
         name: editForm.name,
         sku: editForm.sku,
         description: editForm.description || "",
+        category: editForm.category || null,
+        brand: editForm.brand || null,
         price: price || 0,
         cost: !isNaN(cost) ? cost : editProd.cost,
         minStock: finalMinStock,
@@ -1263,6 +1279,16 @@ const InventoryModule = ({
                         <textarea value={newProd.description} onChange={e => setNewProd(p => ({ ...p, description: e.target.value }))} placeholder="Ej: oreo 100g free" rows={2}
                           className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500 transition-colors resize-none" />
                       </div>
+                      <div>
+                        <label className="text-xs text-slate-400 mb-1 block">Categoría <span className="text-slate-500 normal-case font-normal">(opcional)</span></label>
+                        <input type="text" value={newProd.category} onChange={e => setNewProd(p => ({ ...p, category: e.target.value }))} placeholder="Ej: Bebidas"
+                          className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500 transition-colors" />
+                      </div>
+                      <div>
+                        <label className="text-xs text-slate-400 mb-1 block">Marca <span className="text-slate-500 normal-case font-normal">(opcional)</span></label>
+                        <input type="text" value={newProd.brand} onChange={e => setNewProd(p => ({ ...p, brand: e.target.value }))} placeholder="Ej: Coca-Cola"
+                          className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500 transition-colors" />
+                      </div>
                     </div>
                   </div>
 
@@ -1431,6 +1457,16 @@ const InventoryModule = ({
                       <div>
                         <label className="text-xs text-slate-400 mb-1 block">Código <span className="text-slate-500 normal-case font-normal">(autogenerado, editable)</span></label>
                         <input type="text" value={newProd.sku} onChange={e => setNewProd(p => ({ ...p, sku: e.target.value }))} placeholder="Ej: 001"
+                          className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500 transition-colors" />
+                      </div>
+                      <div>
+                        <label className="text-xs text-slate-400 mb-1 block">Categoría <span className="text-slate-500 normal-case font-normal">(opcional)</span></label>
+                        <input type="text" value={newProd.category} onChange={e => setNewProd(p => ({ ...p, category: e.target.value }))} placeholder="Ej: Bebidas"
+                          className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500 transition-colors" />
+                      </div>
+                      <div>
+                        <label className="text-xs text-slate-400 mb-1 block">Marca <span className="text-slate-500 normal-case font-normal">(opcional)</span></label>
+                        <input type="text" value={newProd.brand} onChange={e => setNewProd(p => ({ ...p, brand: e.target.value }))} placeholder="Ej: Coca-Cola"
                           className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500 transition-colors" />
                       </div>
                       {/* ¿Cómo se vende? — "peso" es para granel que se pesa
@@ -1616,6 +1652,16 @@ const InventoryModule = ({
                     <p className="text-[10px] text-slate-500 mb-1">Se muestra al vender y en el comprobante</p>
                     <textarea value={editForm.description} onChange={e => setEditForm(p => ({ ...p, description: e.target.value }))} placeholder="Ej: Talla M, color azul, incluye garantía de 6 meses…" rows={2}
                       className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500 transition-colors resize-none" />
+                  </div>
+                  <div>
+                    <label className="text-xs text-slate-400 mb-1 block">Categoría <span className="text-slate-500 normal-case font-normal">(opcional)</span></label>
+                    <input type="text" value={editForm.category} onChange={e => setEditForm(p => ({ ...p, category: e.target.value }))} placeholder="Ej: Bebidas"
+                      className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500 transition-colors" />
+                  </div>
+                  <div>
+                    <label className="text-xs text-slate-400 mb-1 block">Marca <span className="text-slate-500 normal-case font-normal">(opcional)</span></label>
+                    <input type="text" value={editForm.brand} onChange={e => setEditForm(p => ({ ...p, brand: e.target.value }))} placeholder="Ej: Coca-Cola"
+                      className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500 transition-colors" />
                   </div>
                 </div>
               </div>
