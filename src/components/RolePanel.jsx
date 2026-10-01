@@ -213,7 +213,7 @@ export default function RolePanel({
               >
                 <ScanBarcode size={13} /> Dispositivos
               </button>
-              <button onClick={() => setOpen(false)} className="px-3 text-slate-500 hover:text-slate-300"><X size={14} /></button>
+              <button onClick={() => setOpen(false)} aria-label="Cerrar" className="px-3 text-slate-500 hover:text-slate-300"><X size={14} /></button>
             </div>
 
             <div className="p-4 overflow-y-auto">
@@ -681,8 +681,16 @@ function EmployeeRow({ emp, isSelf, onChangePermissions, onToggleActive }) {
 
   async function handleSave() {
     setSaving(true);
-    try { await onChangePermissions(emp.uid, draft); setEditing(false); }
-    finally { setSaving(false); }
+    try {
+      await onChangePermissions(emp.uid, draft);
+      setEditing(false);
+    } catch (err) {
+      // El error se muestra en consola vía logAndGetErrorMessage (llamado
+      // en InventorySystem.handleChangePermissions) — acá solo atrapamos
+      // para evitar la Unhandled Promise Rejection.
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -707,12 +715,14 @@ function EmployeeRow({ emp, isSelf, onChangePermissions, onToggleActive }) {
             <button
               onClick={() => setEditing(e => !e)}
               title="Editar permisos"
+              aria-label="Editar permisos"
               className={`p-1.5 rounded-lg transition-colors ${editing ? "bg-amber-500/20 text-amber-400" : "text-slate-400 hover:bg-slate-700 hover:text-slate-200"}`}
             >
               <Settings2 size={13} />
             </button>
             <button
               title={isActive ? "Desactivar acceso" : "Activar acceso"}
+              aria-label={isActive ? "Desactivar acceso" : "Activar acceso"}
               disabled={isSelf}
               onClick={() => onToggleActive(emp.uid, !isActive)}
               className={`p-1.5 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${isActive ? "text-emerald-400 hover:bg-emerald-500/10" : "text-slate-600 hover:bg-slate-700"}`}

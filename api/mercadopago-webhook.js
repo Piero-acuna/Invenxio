@@ -30,7 +30,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { supabaseAdmin } from "./_supabaseAdmin.js";
 
-const PLAN_DAYS = 30;
+import { PLAN_DAYS } from "../src/config/pricing.js";
 
 export default async function handler(req, res) {
   // Mercado Pago también manda pings GET al configurar el webhook —

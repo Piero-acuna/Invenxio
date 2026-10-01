@@ -33,7 +33,7 @@ function BarcodeDisplay({ value, height = 80, showDownload = false, productName 
           font:         "monospace",
         });
       } catch (err) {
-        console.warn("Barcode error:", value, err);
+        if (import.meta.env.DEV) console.warn("Barcode error:", value, err);
       }
     }, 50);
     return () => clearTimeout(timer);
@@ -154,7 +154,7 @@ function BarcodeScanner({ onDetected, onClose }) {
           // No soportado en este dispositivo/navegador — no es un error real.
         }
       } catch (err) {
-        console.error("Scanner error:", err);
+        if (import.meta.env.DEV) console.error("Scanner error:", err);
         setCamStatus("error");
       }
     }
@@ -170,7 +170,10 @@ function BarcodeScanner({ onDetected, onClose }) {
       // MediaStream y apaga la luz de la cámara.
       try { controlsRef.current?.stop(); } catch (_) {}
     };
-  }, []); // eslint-disable-line
+  // eslint-disable-next-line react-hooks/exhaustive-deps — intencional:
+  // el scanner solo debe iniciarse una vez al montar; re-crear el reader
+  // o reconectar la cámara cada vez que onDetected cambie sería incorrecto.
+  }, []);
 
   const submitManual = () => {
     const code = manual.trim();
@@ -191,7 +194,7 @@ function BarcodeScanner({ onDetected, onClose }) {
             <ScanBarcode size={18} className="text-amber-400" />
             <h3 className="font-bold text-white text-sm">Escanear Código de Barras</h3>
           </div>
-          <button onClick={onClose} className="p-1.5 hover:bg-slate-800 rounded-lg text-slate-400 transition-colors">
+          <button onClick={onClose} aria-label="Cerrar escáner" className="p-1.5 hover:bg-slate-800 rounded-lg text-slate-400 transition-colors">
             <X size={16} />
           </button>
         </div>

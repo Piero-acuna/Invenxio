@@ -5,6 +5,7 @@
 // Extraído de InventorySystem.jsx al separar el monolito por módulos.
 // ─────────────────────────────────────────────────────────────────────────────
 import { useState, useMemo, useEffect } from "react";
+import { useConfirmDialog } from "../components/shared/ConfirmDialog";
 import {
   Search, X, Plus, Package, History, ArrowUpCircle, ArrowDownCircle,
   AlertTriangle, CheckCircle, Edit3, Box, Zap, Loader2, ScanBarcode, Save,
@@ -130,6 +131,7 @@ const InventoryModule = ({
   expiryLots = [],
 }) => {
   const { companyCurrency } = useAuth();
+  const [confirm, ConfirmUI] = useConfirmDialog();
   const currencySymbol = companyCurrency.currencySymbol;
   // "products" y "suppliers" YA NO se suscriben acá — llegan como prop
   // desde InventorySystem.jsx (compartidos también con el Dashboard), en
@@ -890,7 +892,13 @@ const InventoryModule = ({
 
   const handleDeleteProduct = async () => {
     if (!selectedProduct) return;
-    if (window.confirm(`¿Estás seguro de que quieres eliminar "${selectedProduct.name}"? Esta acción no se puede deshacer.`)) {
+    const ok = await confirm({
+      title: "¿Eliminar producto?",
+      message: `Se eliminará "${selectedProduct.name}". Esta acción no se puede deshacer.`,
+      confirmText: "Eliminar",
+      danger: true,
+    });
+    if (ok) {
       try {
         await deleteProduct(companyId, selectedProduct.id);
         setSelectedProdId(null);
@@ -909,6 +917,7 @@ const InventoryModule = ({
 
   return (
     <div className="space-y-5">
+      {ConfirmUI}
       {/* Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-3">
         {stats.map((s, i) => (

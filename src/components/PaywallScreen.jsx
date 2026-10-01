@@ -21,10 +21,9 @@ import { useState, useEffect, useRef } from "react";
 import { Lock, CreditCard, Loader2, AlertCircle, CheckCircle2 } from "lucide-react";
 import { logAndGetErrorMessage, parseJsonResponse } from "../utils/errors";
 
+import { PLAN_AMOUNT_SOLES, PLAN_AMOUNT_CENTS, PLAN_AMOUNT_USD } from "../config/pricing";
+
 const CULQI_SCRIPT_URL = "https://checkout.culqi.com/js/v4";
-const PLAN_AMOUNT_SOLES = 62.99; // S/ 62.99 al mes (Culqi/Perú) — ajusta a tu precio real
-const PLAN_AMOUNT_CENTS = PLAN_AMOUNT_SOLES * 100; // Culqi cobra en céntimos
-const PLAN_AMOUNT_USD = 39.99; // $ 39.99 al mes (Mercado Pago/resto de países) — ajusta a tu precio real
 
 function loadCulqiScript() {
   return new Promise((resolve, reject) => {

@@ -97,7 +97,7 @@ export default function Login() {
       try {
         await resetPassword(email);
         setSuccess("¡Enlace enviado! Revisa tu bandeja de entrada.");
-      } catch {}
+      } catch { /* Error ya manejado por AuthContext.setAuthError — no requiere acción adicional acá */ }
       setLoading(false);
       return;
     }
@@ -106,7 +106,7 @@ export default function Login() {
     try {
       if (mode === "login")    await login(email, password);
       if (mode === "register") await register(email, password, name, company, country);
-    } catch {}
+    } catch { /* Error ya manejado por AuthContext.setAuthError — no requiere acción adicional acá */ }
     setLoading(false);
   }
 
@@ -115,7 +115,7 @@ export default function Login() {
     setGoogleLoad(true);
     try {
       await loginWithGoogle();
-    } catch {}
+    } catch { /* Error ya manejado por AuthContext.setAuthError — no requiere acción adicional acá */ }
     setGoogleLoad(false);
   }
 
@@ -264,6 +264,7 @@ export default function Login() {
                     className={`w-full pl-9 pr-10 py-2.5 bg-slate-800 border rounded-lg text-sm text-slate-200 placeholder-slate-600 focus:outline-none transition-colors ${errors.password ? "border-red-500" : "border-slate-700 focus:border-amber-500"}`}
                   />
                   <button type="button" onClick={() => setShowPass(!showPass)}
+                    aria-label={showPass ? "Ocultar contraseña" : "Mostrar contraseña"}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 transition-colors">
                     {showPass ? <EyeOff size={14} /> : <Eye size={14} />}
                   </button>

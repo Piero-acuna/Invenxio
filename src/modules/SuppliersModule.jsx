@@ -9,6 +9,7 @@
 // de presentación bajo src/components/suppliers/ que solo reciben props.
 // ─────────────────────────────────────────────────────────────────────────────
 import { useState, useMemo } from "react";
+import { useConfirmDialog } from "../components/shared/ConfirmDialog";
 import { Plus } from "lucide-react";
 import {
   addSupplier, updateSupplier, deleteSupplier,
@@ -46,6 +47,7 @@ const SuppliersModule = ({
   products = [],
 }) => {
   const { companyCurrency } = useAuth();
+  const [confirm, ConfirmUI] = useConfirmDialog();
   const currencySymbol = companyCurrency.currencySymbol;
   // "suppliers", "supplierSales" y los 3 catálogos de almacén YA NO se
   // suscriben acá — llegan como prop desde InventorySystem.jsx (los de
@@ -308,7 +310,13 @@ const SuppliersModule = ({
 
   const handleDeleteSupplier = async (supplier) => {
     if (!supplier) return;
-    if (window.confirm(`¿Estás seguro de que quieres eliminar al proveedor "${supplier.name}"? Esta acción no se puede deshacer.`)) {
+    const ok = await confirm({
+      title: "¿Eliminar proveedor?",
+      message: `Se eliminará al proveedor "${supplier.name}". Esta acción no se puede deshacer.`,
+      confirmText: "Eliminar",
+      danger: true,
+    });
+    if (ok) {
       try {
         await deleteSupplier(companyId, supplier.id);
       } catch (err) {
@@ -453,6 +461,7 @@ const SuppliersModule = ({
 
   return (
     <div className="space-y-5">
+      {ConfirmUI}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h2 className="text-lg font-bold text-white">Proveedores</h2>

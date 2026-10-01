@@ -29,7 +29,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { verifyBearerToken } from "./_supabaseAdmin.js";
 
-const PLAN_AMOUNT_USD = 39.99; // $ 39.99 — debe coincidir con PLAN_AMOUNT_USD de PaywallScreen.jsx
+import { PLAN_AMOUNT_USD } from "../src/config/pricing.js";
 
 export default async function handler(req, res) {
   if (req.method !== "POST") {
@@ -85,7 +85,7 @@ export default async function handler(req, res) {
           pending: backUrl,
         },
         auto_return: "approved",
-        notification_url: `${req.headers.origin || ""}/api/mercadopago-webhook`,
+        notification_url: `${process.env.APP_URL || req.headers.origin || ""}/api/mercadopago-webhook`,
         metadata: { companyId },
       }),
     });

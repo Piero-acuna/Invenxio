@@ -393,7 +393,7 @@ const TransactionHistory = ({ transactions: rawTransactions, warehouseMovements 
       const params = await buildReceiptParams(t);
       emitReceiptDocument(params);
     } catch (err) {
-      console.error("Error al generar comprobante:", err);
+      if (import.meta.env.DEV) console.error("Error al generar comprobante:", err);
     }
   }
 
@@ -410,7 +410,7 @@ const TransactionHistory = ({ transactions: rawTransactions, warehouseMovements 
       const params = await buildReceiptParams(t);
       printThermalReceipt({ ...params, width: billing?.printFormat === "termica_58" ? "58mm" : "80mm" });
     } catch (err) {
-      console.error("Error al imprimir comprobante térmico:", err);
+      if (import.meta.env.DEV) console.error("Error al imprimir comprobante térmico:", err);
     }
   }
 

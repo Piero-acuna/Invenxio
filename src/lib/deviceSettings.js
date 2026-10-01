@@ -41,7 +41,7 @@ function loadDeviceSettings() {
       printer: { ...DEFAULT_SETTINGS.printer, ...(parsed.printer || {}) },
     };
   } catch (err) {
-    console.warn("No se pudo leer la configuración de dispositivos:", err);
+    if (import.meta.env.DEV) console.warn("No se pudo leer la configuración de dispositivos:", err);
     return DEFAULT_SETTINGS;
   }
 }
@@ -52,7 +52,7 @@ function saveDeviceSettings(settings) {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
   } catch (err) {
-    console.warn("No se pudo guardar la configuración de dispositivos:", err);
+    if (import.meta.env.DEV) console.warn("No se pudo guardar la configuración de dispositivos:", err);
   }
 }
 
