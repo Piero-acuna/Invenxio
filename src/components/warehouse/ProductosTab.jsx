@@ -171,7 +171,7 @@ export default function ProductosTab({ warehouseProducts, stockByProduct, locati
         <div className="p-4 bg-slate-800/60 border border-slate-700 rounded-xl space-y-3">
           <div className="flex items-center justify-between">
             <p className="text-sm font-bold text-white">Editar producto</p>
-            <button onClick={() => { setShowForm(false); setEditItem(null); }} className="text-slate-500 hover:text-slate-300"><X size={15}/></button>
+            <button onClick={() => { setShowForm(false); setEditItem(null); }} aria-label="Cerrar" className="text-slate-500 hover:text-slate-300"><X size={15}/></button>
           </div>
           {error && <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/30 px-3 py-2 rounded-lg">{error}</p>}
           <div className="grid grid-cols-2 gap-3">
@@ -316,9 +316,9 @@ export default function ProductosTab({ warehouseProducts, stockByProduct, locati
                         <option value="">Mover a…</option>
                         {locations.filter(l => l.id !== s.locationId).map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
                       </select>
-                      <button onClick={() => handleMoveLocation(editItem, s)} disabled={!moveTarget || saving}
+                      <button onClick={() => handleMoveLocation(editItem, s)} disabled={!moveTarget || saving} aria-label="Confirmar cambio de ubicación"
                         className="text-emerald-400 hover:text-emerald-300 disabled:opacity-30 disabled:cursor-not-allowed"><CheckCircle size={14}/></button>
-                      <button onClick={() => { setMovingLocId(null); setMoveTarget(""); }} className="text-slate-500 hover:text-slate-300"><X size={14}/></button>
+                      <button onClick={() => { setMovingLocId(null); setMoveTarget(""); }} aria-label="Cancelar" className="text-slate-500 hover:text-slate-300"><X size={14}/></button>
                     </>
                   ) : (
                     <button onClick={() => { setMovingLocId(s.locationId); setMoveTarget(""); }}
@@ -362,8 +362,8 @@ export default function ProductosTab({ warehouseProducts, stockByProduct, locati
                     )}
                   </div>
                   <div className="flex gap-1 flex-shrink-0">
-                    <button onClick={() => openEdit(p)} className="p-1.5 text-slate-500 hover:text-amber-400 hover:bg-slate-700 rounded-lg transition-colors"><Edit3 size={12}/></button>
-                    <button onClick={() => handleDelete(p)} className="p-1.5 text-slate-500 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors"><Trash2 size={12}/></button>
+                    <button onClick={() => openEdit(p)} aria-label="Editar producto" className="p-1.5 text-slate-500 hover:text-amber-400 hover:bg-slate-700 rounded-lg transition-colors"><Edit3 size={12}/></button>
+                    <button onClick={() => handleDelete(p)} aria-label="Eliminar producto" className="p-1.5 text-slate-500 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors"><Trash2 size={12}/></button>
                   </div>
                 </div>
                 <p className="text-[11px] text-amber-400/80">

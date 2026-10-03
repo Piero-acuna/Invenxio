@@ -74,7 +74,7 @@ export default function SupplierSaleTab({
                         ? `${ssForm.product.packName} = ${ssForm.product.packsPerCase} packs × ${ssForm.product.unitsPerPack} und = ${ssForm.product.packQty} und`
                         : `${ssForm.product.packName} × ${ssForm.product.packQty} und`})
                     </span>
-                    <button onClick={() => setSsForm(p => ({ ...p, product: null, productSearch: "" }))} className="ml-auto"><X size={13} className="text-slate-500" /></button>
+                    <button onClick={() => setSsForm(p => ({ ...p, product: null, productSearch: "" }))} aria-label="Quitar producto seleccionado" className="ml-auto"><X size={13} className="text-slate-500" /></button>
                   </div>
                 )}
                 {ssForm.product?.description && (

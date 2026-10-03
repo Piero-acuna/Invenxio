@@ -678,18 +678,35 @@ function EmployeeRow({ emp, isSelf, onChangePermissions, onToggleActive }) {
   const [editing, setEditing] = useState(false);
   const [draft,   setDraft]   = useState(() => getEffectivePermissions(emp));
   const [saving,  setSaving]  = useState(false);
+  const [error,   setError]   = useState("");
+  // HALLAZGO CORREGIDO: no existía estado de error en este componente, y
+  // onToggleActive() se llamaba sin await ni try/catch (fire-and-forget) —
+  // si onChangePermissions u onToggleActive fallaban (RLS, red, etc.), no
+  // pasaba NADA visible: el spinner se apagaba (gracias al `finally`, que sí
+  // existía) pero sin ningún mensaje, como si el permiso se hubiera
+  // guardado cuando en realidad no se guardó nada.
+  const [togglingActive, setTogglingActive] = useState(false);
 
   async function handleSave() {
-    setSaving(true);
+    setSaving(true); setError("");
     try {
       await onChangePermissions(emp.uid, draft);
       setEditing(false);
     } catch (err) {
-      // El error se muestra en consola vía logAndGetErrorMessage (llamado
-      // en InventorySystem.handleChangePermissions) — acá solo atrapamos
-      // para evitar la Unhandled Promise Rejection.
+      setError(logAndGetErrorMessage(err, "Error al guardar permisos:", "No se pudieron guardar los permisos."));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleToggleActive() {
+    setTogglingActive(true); setError("");
+    try {
+      await onToggleActive(emp.uid, !isActive);
+    } catch (err) {
+      setError(logAndGetErrorMessage(err, "Error al cambiar el acceso del empleado:", "No se pudo cambiar el acceso."));
+    } finally {
+      setTogglingActive(false);
     }
   }
 
@@ -723,16 +740,22 @@ function EmployeeRow({ emp, isSelf, onChangePermissions, onToggleActive }) {
             <button
               title={isActive ? "Desactivar acceso" : "Activar acceso"}
               aria-label={isActive ? "Desactivar acceso" : "Activar acceso"}
-              disabled={isSelf}
-              onClick={() => onToggleActive(emp.uid, !isActive)}
+              disabled={isSelf || togglingActive}
+              onClick={handleToggleActive}
               className={`p-1.5 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${isActive ? "text-emerald-400 hover:bg-emerald-500/10" : "text-slate-600 hover:bg-slate-700"}`}
             >
-              {isActive ? <Power size={13} /> : <PowerOff size={13} />}
+              {togglingActive ? <RefreshCw size={13} className="animate-spin" /> : isActive ? <Power size={13} /> : <PowerOff size={13} />}
             </button>
             <ChevronDown size={13} className={`text-slate-600 transition-transform ${editing ? "rotate-180" : ""}`} />
           </>
         )}
       </div>
+
+      {error && (
+        <div className="flex items-start gap-1.5 mx-2 mb-2 p-2 bg-red-500/10 border border-red-500/30 rounded-lg text-[11px] text-red-400">
+          <AlertCircle size={12} className="flex-shrink-0 mt-0.5" />{error}
+        </div>
+      )}
 
       {!isOwner && editing && (
         <div className="p-3 pt-1 border-t border-slate-700/60 bg-slate-900/40">
@@ -809,6 +832,7 @@ function EmployeeForm({ onSubmit, onCancel }) {
         <button
           onClick={handleSubmit}
           disabled={loading}
+          aria-label="Crear cuenta"
           className="flex-1 flex items-center justify-center gap-1.5 py-2 bg-amber-500 hover:bg-amber-400 disabled:bg-slate-700 text-slate-900 disabled:text-slate-500 font-semibold text-xs rounded-lg transition-colors"
         >
           {loading ? <RefreshCw size={13} className="animate-spin" /> : "Crear cuenta"}

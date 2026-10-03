@@ -29,7 +29,7 @@ export default function SupplierFormModal({
             {editSupplier ? <Edit3 size={16} className="text-amber-400" /> : <Plus size={16} className="text-amber-400" />}
             {editSupplier ? "Editar Proveedor" : "Nuevo Proveedor"}
           </h3>
-          <button onClick={onClose} className="p-2 hover:bg-slate-800 rounded-lg text-slate-400"><X size={18} /></button>
+          <button onClick={onClose} aria-label="Cerrar" className="p-2 hover:bg-slate-800 rounded-lg text-slate-400"><X size={18} /></button>
         </div>
         <div className="p-5 space-y-4 overflow-y-auto max-h-[75vh]">
 

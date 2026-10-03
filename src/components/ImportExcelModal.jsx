@@ -107,7 +107,7 @@ export default function ImportExcelModal({
             <FileSpreadsheet size={16} className="text-emerald-400 flex-shrink-0" />
             <span className="truncate">{title}</span>
           </h3>
-          <button onClick={handleClose} className="p-1 text-slate-500 hover:text-slate-300 flex-shrink-0"><X size={16} /></button>
+          <button onClick={handleClose} aria-label="Cerrar" className="p-1 text-slate-500 hover:text-slate-300 flex-shrink-0"><X size={16} /></button>
         </div>
 
         {/* Body — scrollea internamente si la planilla trae muchas filas */}

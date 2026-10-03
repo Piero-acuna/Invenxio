@@ -68,7 +68,7 @@ export default function ExpiryLotsEditor({ lots, onChange, qtyLabel = "Cantidad"
                   <input type="date" value={l.expiryDate || ""} onChange={e => updateLot(key, "expiryDate", e.target.value)}
                     className="w-full px-2 py-1.5 bg-slate-900 border border-slate-700 rounded text-[11px] text-slate-200 focus:outline-none focus:border-amber-500 transition-colors [color-scheme:dark]" />
                 </div>
-                <button type="button" onClick={() => removeLot(key)} title="Quitar este lote"
+                <button type="button" onClick={() => removeLot(key)} title="Quitar este lote" aria-label="Quitar este lote"
                   className="p-1.5 text-slate-500 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors">
                   <Trash2 size={13} />
                 </button>

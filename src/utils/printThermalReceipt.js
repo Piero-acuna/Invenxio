@@ -19,6 +19,7 @@
 // es un documento INTERNO de la empresa, no un comprobante electrónico
 // autorizado por SUNAT.
 // ─────────────────────────────────────────────────────────────────────────────
+import { logError } from "./logger";
 
 function fmtMoney(n, symbol = "S/") {
   return `${symbol} ${Number(n || 0).toFixed(2)}`;
@@ -186,7 +187,7 @@ export function printThermalReceipt({
       iframe.contentWindow.focus();
       iframe.contentWindow.print();
     } catch (err) {
-      console.error("Error al imprimir comprobante térmico:", err);
+      logError("Error al imprimir comprobante térmico:", err);
       cleanup();
     }
   };

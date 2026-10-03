@@ -6,6 +6,7 @@ import { Box } from "lucide-react";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import Login          from "./components/Login";
 import InventoryApp   from "./InventorySystem";
+import ErrorBoundary  from "./components/ErrorBoundary";
 
 function AppContent() {
   const { currentUser, loading } = useAuth();
@@ -27,9 +28,16 @@ function AppContent() {
 }
 
 export default function App() {
+  // ErrorBoundary por FUERA de AuthProvider — así atrapa un crash en
+  // cualquier parte del árbol, incluido el propio AuthProvider (no solo lo
+  // que hay dentro de AppContent). Ver src/components/ErrorBoundary.jsx
+  // para qué atrapa y qué NO atrapa (errores de render, no los de
+  // handlers/async — esos siguen necesitando su propio try/catch).
   return (
-    <AuthProvider>
-      <AppContent />
-    </AuthProvider>
+    <ErrorBoundary>
+      <AuthProvider>
+        <AppContent />
+      </AuthProvider>
+    </ErrorBoundary>
   );
 }

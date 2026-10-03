@@ -93,9 +93,9 @@ export default function MapaTab({ locations, stockByLocation, stockByProduct, wa
         </div>
         {/* Vista */}
         <div className="flex gap-1 bg-slate-800 p-1 rounded-lg border border-slate-700">
-          <button onClick={() => setView("ubicaciones")} title="Ver por ubicación"
+          <button onClick={() => setView("ubicaciones")} title="Ver por ubicación" aria-label="Ver por ubicación"
             className={`p-1.5 rounded ${view === "ubicaciones" ? "bg-amber-500 text-slate-900" : "text-slate-400 hover:text-slate-200"}`}><MapPin size={13}/></button>
-          <button onClick={() => setView("productos")} title="Ver por producto"
+          <button onClick={() => setView("productos")} title="Ver por producto" aria-label="Ver por producto"
             className={`p-1.5 rounded ${view === "productos" ? "bg-amber-500 text-slate-900" : "text-slate-400 hover:text-slate-200"}`}><Package size={13}/></button>
         </div>
         {canManage && (
@@ -111,7 +111,7 @@ export default function MapaTab({ locations, stockByLocation, stockByProduct, wa
         <div className="p-4 bg-slate-800/60 border border-slate-700 rounded-xl space-y-3">
           <div className="flex items-center justify-between">
             <p className="text-sm font-bold text-white">{editLoc ? "Editar ubicación" : "Nueva ubicación"}</p>
-            <button onClick={() => { setShowLocForm(false); setEditLoc(null); }} className="text-slate-500 hover:text-slate-300"><X size={15}/></button>
+            <button onClick={() => { setShowLocForm(false); setEditLoc(null); }} aria-label="Cerrar" className="text-slate-500 hover:text-slate-300"><X size={15}/></button>
           </div>
           {locError && <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/30 px-3 py-2 rounded-lg">{locError}</p>}
           <div className="grid grid-cols-2 gap-3">
@@ -180,8 +180,8 @@ export default function MapaTab({ locations, stockByLocation, stockByProduct, wa
                     {canManage && (
                       <div className="flex gap-1 flex-shrink-0">
                         <button onClick={() => { setEditLoc(loc); setLocForm({ name: loc.name, type: loc.type, code: loc.code||"", description: loc.description||"" }); setShowLocForm(true); }}
-                          className="p-1.5 text-slate-500 hover:text-amber-400 hover:bg-slate-700 rounded-lg transition-colors"><Edit3 size={12}/></button>
-                        <button onClick={() => handleDeleteLoc(loc)}
+                          aria-label="Editar ubicación" className="p-1.5 text-slate-500 hover:text-amber-400 hover:bg-slate-700 rounded-lg transition-colors"><Edit3 size={12}/></button>
+                        <button onClick={() => handleDeleteLoc(loc)} aria-label="Eliminar ubicación"
                           className="p-1.5 text-slate-500 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors"><Trash2 size={12}/></button>
                       </div>
                     )}

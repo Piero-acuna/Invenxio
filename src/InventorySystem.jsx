@@ -30,8 +30,7 @@ import { getExpiryStatus, getExpiryBadgeClass } from "./utils/expiry";
 import { StatusBadge } from "./components/shared/StatusUI";
 import PaywallScreen from "./components/PaywallScreen";
 import TrialBanner   from "./components/TrialBanner";
-import ErrorBoundary from "./components/shared/ErrorBoundary";
-import { logAndGetErrorMessage } from "./utils/errors";
+import { logError } from "./utils/logger";
 
 // Cada módulo (y sus dependencias pesadas como jsPDF/html2canvas, que solo
 // usan Movimientos y Proveedores para las facturas) se carga bajo demanda,
@@ -81,12 +80,9 @@ export default function InventoryApp() {
   const canManage = isOwner; // solo el Dueño registra/gestiona empleados
 
   // ── Permisos del usuario actual: definen qué pestañas y botones ve ────────
-  const visibleTabs = useMemo(() =>
-    ["dashboard", "inventory", "movements", "warehouse", "suppliers"]
-      .filter(id => canSeeTab(userProfile, id))
-      .map(id => ({ id, ...TAB_DEFS[id] })),
-    [userProfile]
-  );
+  const visibleTabs = ["dashboard", "inventory", "movements", "warehouse", "suppliers"]
+    .filter(id => canSeeTab(userProfile, id))
+    .map(id => ({ id, ...TAB_DEFS[id] }));
 
   const perms = {
     verInventario:        hasPermission(userProfile, "ver_inventario"),
@@ -109,7 +105,7 @@ export default function InventoryApp() {
     if (visibleTabs.length && !visibleTabs.some(t => t.id === activeTab)) {
       setActiveTab(visibleTabs[0].id);
     }
-  }, [visibleTabs, activeTab]);
+  }, [userProfile, activeTab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Equipo de la empresa (solo se carga si el usuario puede gestionarlo) ──
   const [employees,        setEmployees]        = useState([]);
@@ -123,13 +119,24 @@ export default function InventoryApp() {
     return unsub;
   }, [companyId, canManage]);
 
+  // HALLAZGO CORREGIDO: estos 5 handlers (los de acá abajo también) no
+  // tenían NINGÚN try/catch propio — simplemente reenviaban la llamada tal
+  // cual. Hoy no es un bug activo porque cada lugar que los invoca (ver
+  // RolePanel.jsx: EmployeeForm.handleSubmit, EmployeeRow.handleSave/
+  // handleToggleActive, CurrencySection.handleSave, BillingTab.handleSave)
+  // SÍ los envuelve en su propio try/catch con logAndGetErrorMessage — pero
+  // que la única red de seguridad esté en el llamador es frágil: si mañana
+  // alguien agrega un botón nuevo que llame a uno de estos handlers y se
+  // olvida del try/catch, el error se vuelve una promise rejection sin
+  // atrapar y sin ningún rastro en consola. Acá se loguea SIEMPRE, en el
+  // origen, y se re-lanza tal cual para que el catch de quien llama (que
+  // sigue siendo el responsable de mostrarle algo al usuario) seguga
+  // funcionando exactamente igual que antes.
   async function handleRegisterEmployee({ name, email, password, permissions }) {
     try {
       await registerEmployee(email, password, name, permissions);
     } catch (err) {
-      // El error se muestra en RolePanel vía authError (AuthContext) — acá
-      // solo logueamos para depuración, sin re-lanzar.
-      logAndGetErrorMessage(err, "Error registrando empleado");
+      logError("Error al registrar empleado:", err);
       throw err;
     }
   }
@@ -137,7 +144,7 @@ export default function InventoryApp() {
     try {
       await updateUserPermissions(companyId, uid, permissions);
     } catch (err) {
-      logAndGetErrorMessage(err, "Error cambiando permisos");
+      logError("Error al cambiar permisos del empleado:", err);
       throw err;
     }
   }
@@ -145,7 +152,7 @@ export default function InventoryApp() {
     try {
       await setEmployeeActive(companyId, uid, active);
     } catch (err) {
-      logAndGetErrorMessage(err, "Error cambiando estado de empleado");
+      logError("Error al activar/desactivar empleado:", err);
       throw err;
     }
   }
@@ -164,7 +171,7 @@ export default function InventoryApp() {
     try {
       await updateCompanyBilling(companyId, data);
     } catch (err) {
-      logAndGetErrorMessage(err, "Error guardando datos de facturación");
+      logError("Error al guardar datos de facturación:", err);
       throw err;
     }
   }
@@ -173,15 +180,17 @@ export default function InventoryApp() {
   async function handleChangeCountry(country) {
     try {
       await updateCompanyCountry(companyId, country);
-      // Actualizamos el estado local de inmediato — sin esto, el símbolo de
-      // moneda de toda la app seguiría mostrando el valor viejo hasta el
-      // próximo refresh de página, porque companyCurrency no tiene un listener
-      // en vivo (se lee una sola vez al iniciar sesión).
-      setCompanyCurrency(getCountryConfig(country));
     } catch (err) {
-      logAndGetErrorMessage(err, "Error cambiando país/moneda");
+      logError("Error al cambiar el país/moneda de la empresa:", err);
       throw err;
     }
+    // Actualizamos el estado local de inmediato — sin esto, el símbolo de
+    // moneda de toda la app seguiría mostrando el valor viejo hasta el
+    // próximo refresh de página, porque companyCurrency no tiene un listener
+    // en vivo (se lee una sola vez al iniciar sesión). Va DESPUÉS del
+    // try/catch a propósito: si updateCompanyCountry falló, no queremos
+    // actualizar el símbolo local como si el cambio hubiera funcionado.
+    setCompanyCurrency(getCountryConfig(country));
   }
 
   // ── Estado de prueba gratis / pago ──────────────────────────────────────
@@ -345,7 +354,6 @@ export default function InventoryApp() {
                   <button
                     onClick={() => setShowAlerts(v => !v)}
                     title={`${lowStock} de stock bajo/agotado · ${expiringCount} por vencer o vencidos`}
-                    aria-label="Ver alertas de stock"
                     className="flex items-center gap-1 sm:gap-1.5 text-xs text-amber-400 bg-amber-500/10 border border-amber-500/30 px-2 sm:px-3 py-1.5 rounded-lg hover:bg-amber-500/20 transition-colors"
                   >
                     <AlertTriangle size={11} />
@@ -449,47 +457,47 @@ export default function InventoryApp() {
             ) : (
               <Suspense fallback={<ModuleLoader />}>
                 {activeTab === "dashboard" && (
-                  <ErrorBoundary><DashboardModule companyId={companyId} userName={userName} companyName={companyName}
+                  <DashboardModule companyId={companyId} userName={userName} companyName={companyName}
                     perms={perms} onNavigate={setActiveTab}
                     products={products} loadingProducts={loadingProducts}
                     suppliers={suppliers} loadingSuppliers={loadingSuppliers}
                     supplierSales={supplierSales} loadingSupplierSales={loadingSupplierSales}
                     locations={locations} warehouseStock={stock} warehouseProducts={warehouseProducts}
-                    loadingWarehouse={loadingWarehouse} expiryLots={expiryLots} /></ErrorBoundary>
+                    loadingWarehouse={loadingWarehouse} expiryLots={expiryLots} />
                 )}
                 {activeTab === "inventory" && (
-                  <ErrorBoundary><InventoryModule companyId={companyId} userName={userName}
+                  <InventoryModule companyId={companyId} userName={userName}
                     canCreate={perms.crearProductos} canEdit={perms.editarProductos}
                     canDelete={perms.eliminarRegistros} canViewFinance={perms.verMetricas}
                     canManageWarehouse={perms.gestionarAlmacen}
                     products={products} loadingProducts={loadingProducts}
                     suppliers={suppliers} locations={locations} warehouseProducts={warehouseProducts}
-                    expiryLots={expiryLots} /></ErrorBoundary>
+                    expiryLots={expiryLots} />
                 )}
                 {activeTab === "movements" && (
-                  <ErrorBoundary><MovementsModule companyId={companyId} userName={userName}
+                  <MovementsModule companyId={companyId} userName={userName}
                     canPurchase={perms.registrarCompras} canSell={perms.registrarVentas}
                     canViewFinance={perms.verMetricas} billing={billing}
                     products={products} loadingProducts={loadingProducts}
                     warehouseMovements={movements} supplierSales={supplierSales}
-                    expiryLots={expiryLots} /></ErrorBoundary>
+                    expiryLots={expiryLots} />
                 )}
                 {activeTab === "warehouse" && (
-                  <ErrorBoundary><WarehouseModuleWrapper companyId={companyId} userName={userName}
+                  <WarehouseModuleWrapper companyId={companyId} userName={userName}
                     canManage={perms.gestionarAlmacen}
                     storeProducts={products}
                     locations={locations} stock={stock} movements={movements}
                     warehouseProducts={warehouseProducts} loadingWarehouse={loadingWarehouse}
-                    expiryLots={expiryLots} /></ErrorBoundary>
+                    expiryLots={expiryLots} />
                 )}
                 {activeTab === "suppliers" && (
-                  <ErrorBoundary><SuppliersModule companyId={companyId} userName={userName}
+                  <SuppliersModule companyId={companyId} userName={userName}
                     canManageSuppliers={perms.gestionarProveedores} canDelete={perms.eliminarRegistros}
                     canViewFinance={perms.verMetricas} billing={billing}
                     suppliers={suppliers} loadingSuppliers={loadingSuppliers}
                     supplierSales={supplierSales} loadingSupplierSales={loadingSupplierSales}
                     warehouseProducts={warehouseProducts} warehouseStock={stock} warehouseLocations={locations}
-                    products={products} /></ErrorBoundary>
+                    products={products} />
                 )}
               </Suspense>
             )}

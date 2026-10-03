@@ -25,6 +25,7 @@ import {
 } from "../services/firestoreService";
 import { getCountryConfig, LEGACY_DEFAULT_CONFIG } from "../config/countryConfig";
 import { parseJsonResponse } from "../utils/errors";
+import { logError } from "../utils/logger";
 
 const AuthContext = createContext(null);
 
@@ -166,7 +167,7 @@ export function AuthProvider({ children }) {
         );
       }
     } catch (err) {
-      console.error("Error cargando perfil:", err);
+      logError("Error cargando perfil:", err);
       // Postgrest/RLS deniega con un mensaje distinto al de Firestore, pero
       // el mismo espíritu aplica: si esto pasa con reglas bien configuradas,
       // es casi seguro un desajuste entre las políticas RLS publicadas y lo

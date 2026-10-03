@@ -1,0 +1,11 @@
+<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+  <!-- Mismo logo que Login.jsx: cuadrado ámbar redondeado + ícono "Layers"
+       (lucide-react) en slate-900 — así el ícono de la pestaña/PWA es
+       consistente con la marca que ya ve el usuario adentro de la app. -->
+  <rect width="512" height="512" rx="112" fill="#f59e0b"/>
+  <g transform="translate(256 256)" stroke="#0f172a" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M0 -104 L124 -40 L0 24 L-124 -40 Z" fill="#0f172a" stroke="none"/>
+    <path d="M-124 10 L0 74 L124 10" fill="none"/>
+    <path d="M-124 60 L0 124 L124 60" fill="none"/>
+  </g>
+</svg>

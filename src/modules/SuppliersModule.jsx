@@ -9,7 +9,6 @@
 // de presentación bajo src/components/suppliers/ que solo reciben props.
 // ─────────────────────────────────────────────────────────────────────────────
 import { useState, useMemo } from "react";
-import { useConfirmDialog } from "../components/shared/ConfirmDialog";
 import { Plus } from "lucide-react";
 import {
   addSupplier, updateSupplier, deleteSupplier,
@@ -22,6 +21,7 @@ import {
 import { exportToExcel } from "../utils/exportExcel";
 import { emitReceiptDocument } from "../utils/emitReceiptDocument";
 import { logAndGetErrorMessage } from "../utils/errors";
+import { logError } from "../utils/logger";
 import {
   getBaseProductName, buildDuplicateProductName,
   buildCostVsPriceNote, appendDescriptionNote,
@@ -32,6 +32,7 @@ import SupplierSaleTab from "../components/suppliers/SupplierSaleTab";
 import SupplierPurchaseTab from "../components/suppliers/SupplierPurchaseTab";
 import SupplierDetailModal from "../components/suppliers/SupplierDetailModal";
 import SupplierFormModal from "../components/suppliers/SupplierFormModal";
+import ConfirmDialog from "../components/shared/ConfirmDialog";
 import { useAuth } from "../contexts/AuthContext";
 import { formatMoney } from "../utils/currency";
 import { sumTotals } from "../utils/finance";
@@ -47,7 +48,6 @@ const SuppliersModule = ({
   products = [],
 }) => {
   const { companyCurrency } = useAuth();
-  const [confirm, ConfirmUI] = useConfirmDialog();
   const currencySymbol = companyCurrency.currencySymbol;
   // "suppliers", "supplierSales" y los 3 catálogos de almacén YA NO se
   // suscriben acá — llegan como prop desde InventorySystem.jsx (los de
@@ -183,7 +183,7 @@ const SuppliersModule = ({
           const removed = await cleanupZeroStockProductDuplicates(companyId, baseName);
           if (removed > 0) msg += ` Se eliminó permanentemente ${removed} producto${removed === 1 ? "" : "s"} duplicado${removed === 1 ? "" : "s"} de "${baseName}" que se había${removed === 1 ? "" : "n"} quedado en 0 stock.`;
         } catch (cleanupErr) {
-          console.error("Error limpiando duplicados de inventario sin stock:", cleanupErr);
+          logError("Error limpiando duplicados de inventario sin stock:", cleanupErr);
         }
 
         setPSuccess(true);
@@ -239,7 +239,7 @@ const SuppliersModule = ({
           const removed = await cleanupZeroStockWarehouseDuplicates(companyId, baseName);
           if (removed > 0) msg += ` Se eliminó permanentemente ${removed} producto${removed === 1 ? "" : "s"} de almacén duplicado${removed === 1 ? "" : "s"} de "${baseName}" que se había${removed === 1 ? "" : "n"} quedado en 0 stock.`;
         } catch (cleanupErr) {
-          console.error("Error limpiando duplicados de almacén sin stock:", cleanupErr);
+          logError("Error limpiando duplicados de almacén sin stock:", cleanupErr);
         }
 
         setPSuccess(true);
@@ -308,22 +308,24 @@ const SuppliersModule = ({
     catch (err) { alert(logAndGetErrorMessage(err, "Error cambiando estado del proveedor:", "No se pudo cambiar el estado del proveedor.")); }
   };
 
-  const handleDeleteSupplier = async (supplier) => {
+  // HALLAZGO CORREGIDO: antes era window.confirm() + alert() nativos — ver
+  // el mismo cambio en InventoryModule.jsx (handleDeleteProduct) para el
+  // detalle completo. Acá se guarda el proveedor a borrar en estado
+  // (deleteSupplierTarget) porque, a diferencia de Inventario, no hay un
+  // "proveedor seleccionado" ya en el estado del módulo — este handler
+  // recibe el proveedor como parámetro desde SupplierListTab.
+  const [deleteSupplierTarget, setDeleteSupplierTarget] = useState(null);
+  const handleDeleteSupplier = (supplier) => {
     if (!supplier) return;
-    const ok = await confirm({
-      title: "¿Eliminar proveedor?",
-      message: `Se eliminará al proveedor "${supplier.name}". Esta acción no se puede deshacer.`,
-      confirmText: "Eliminar",
-      danger: true,
-    });
-    if (ok) {
-      try {
-        await deleteSupplier(companyId, supplier.id);
-      } catch (err) {
-        alert(logAndGetErrorMessage(err, "Error al eliminar proveedor:", "Hubo un error al eliminar el proveedor."));
-      }
-    }
+    setDeleteSupplierTarget(supplier);
   };
+  async function confirmDeleteSupplier() {
+    try {
+      await deleteSupplier(companyId, deleteSupplierTarget.id);
+    } catch (err) {
+      throw new Error(logAndGetErrorMessage(err, "Error al eliminar proveedor:", "Hubo un error al eliminar el proveedor."));
+    }
+  }
 
   const handleSupplierSale = async () => {
     setSsError("");
@@ -461,7 +463,6 @@ const SuppliersModule = ({
 
   return (
     <div className="space-y-5">
-      {ConfirmUI}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h2 className="text-lg font-bold text-white">Proveedores</h2>
@@ -533,6 +534,16 @@ const SuppliersModule = ({
         show={showModal} onClose={closeSupplierForm} editSupplier={editSupplier}
         form={form} setForm={setForm} saveError={saveError}
         warehouseProducts={warehouseProducts} saving={saving} onSave={handleSaveSupplier}
+      />
+
+      <ConfirmDialog
+        open={!!deleteSupplierTarget}
+        title="Eliminar proveedor"
+        message={`¿Estás seguro de que quieres eliminar al proveedor "${deleteSupplierTarget?.name}"? Esta acción no se puede deshacer.`}
+        confirmLabel="Eliminar"
+        destructive
+        onConfirm={confirmDeleteSupplier}
+        onClose={() => setDeleteSupplierTarget(null)}
       />
     </div>
   );

@@ -11,6 +11,7 @@ import { X, Loader2, ScanBarcode, CameraOff, Download } from "lucide-react";
 import { BrowserMultiFormatReader } from "@zxing/browser";
 import JsBarcode from "jsbarcode";
 import { Spinner } from "./shared/StatusUI";
+import { logError, logWarn } from "../utils/logger";
 
 function BarcodeDisplay({ value, height = 80, showDownload = false, productName = "" }) {
   const svgRef = useRef(null);
@@ -33,7 +34,7 @@ function BarcodeDisplay({ value, height = 80, showDownload = false, productName 
           font:         "monospace",
         });
       } catch (err) {
-        if (import.meta.env.DEV) console.warn("Barcode error:", value, err);
+        logWarn("Barcode error:", { value, err });
       }
     }, 50);
     return () => clearTimeout(timer);
@@ -154,7 +155,7 @@ function BarcodeScanner({ onDetected, onClose }) {
           // No soportado en este dispositivo/navegador — no es un error real.
         }
       } catch (err) {
-        if (import.meta.env.DEV) console.error("Scanner error:", err);
+        logError("Scanner error:", err);
         setCamStatus("error");
       }
     }
@@ -170,10 +171,7 @@ function BarcodeScanner({ onDetected, onClose }) {
       // MediaStream y apaga la luz de la cámara.
       try { controlsRef.current?.stop(); } catch (_) {}
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps — intencional:
-  // el scanner solo debe iniciarse una vez al montar; re-crear el reader
-  // o reconectar la cámara cada vez que onDetected cambie sería incorrecto.
-  }, []);
+  }, []); // eslint-disable-line
 
   const submitManual = () => {
     const code = manual.trim();

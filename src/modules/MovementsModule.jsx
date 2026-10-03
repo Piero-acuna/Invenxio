@@ -20,6 +20,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { formatMoney } from "../utils/currency";
 import { getSellablePresentations, findPresentationByCode } from "../utils/packaging";
 import { groupLotsByProduct, getExpiryStatus, getExpiryBadgeClass } from "../utils/expiry";
+import { logError } from "../utils/logger";
 
 // ══════════════════════════════════════════════════════════════════════════════
 // MODULE 2 — MOVEMENTS
@@ -260,7 +261,7 @@ const MovementsModule = ({
             currencySymbol,
           });
         } catch (invErr) {
-          console.error("Error generando comprobante:", invErr);
+          logError("Error generando comprobante:", invErr);
           setInvoiceMsg("Venta guardada, pero hubo un error al generar el comprobante PDF.");
         }
       }
@@ -515,14 +516,14 @@ const MovementsModule = ({
                           className="w-16 px-1.5 py-1 bg-slate-800 border border-slate-600 rounded text-sm font-mono font-bold text-white text-center focus:outline-none focus:border-amber-500"
                         />
                         <span className="text-[10px] text-slate-500">kg</span>
-                        <button onClick={() => setCart(prev => prev.filter(i => !isSameLine(i)))} className="w-6 h-6 text-red-500 hover:bg-red-500/20 rounded flex items-center justify-center transition-colors ml-1"><Trash2 size={10} /></button>
+                        <button onClick={() => setCart(prev => prev.filter(i => !isSameLine(i)))} aria-label="Quitar del carrito" className="w-6 h-6 text-red-500 hover:bg-red-500/20 rounded flex items-center justify-center transition-colors ml-1"><Trash2 size={10} /></button>
                       </div>
                     ) : (
                       <div className="flex items-center gap-1 flex-shrink-0">
-                        <button onClick={() => setCart(prev => prev.map(i => isSameLine(i) ? { ...i, qty: Math.max(1, i.qty - 1) } : i))} className="w-6 h-6 bg-slate-600 hover:bg-slate-500 rounded flex items-center justify-center transition-colors"><Minus size={10} className="text-slate-300" /></button>
+                        <button onClick={() => setCart(prev => prev.map(i => isSameLine(i) ? { ...i, qty: Math.max(1, i.qty - 1) } : i))} aria-label="Restar cantidad" className="w-6 h-6 bg-slate-600 hover:bg-slate-500 rounded flex items-center justify-center transition-colors"><Minus size={10} className="text-slate-300" /></button>
                         <span className="text-sm font-mono font-bold text-white w-5 text-center">{item.qty}</span>
-                        <button onClick={() => setCart(prev => prev.map(i => isSameLine(i) && i.qty < maxQty ? { ...i, qty: i.qty + 1 } : i))} className="w-6 h-6 bg-slate-600 hover:bg-slate-500 rounded flex items-center justify-center transition-colors"><Plus size={10} className="text-slate-300" /></button>
-                        <button onClick={() => setCart(prev => prev.filter(i => !isSameLine(i)))} className="w-6 h-6 text-red-500 hover:bg-red-500/20 rounded flex items-center justify-center transition-colors ml-1"><Trash2 size={10} /></button>
+                        <button onClick={() => setCart(prev => prev.map(i => isSameLine(i) && i.qty < maxQty ? { ...i, qty: i.qty + 1 } : i))} aria-label="Sumar cantidad" className="w-6 h-6 bg-slate-600 hover:bg-slate-500 rounded flex items-center justify-center transition-colors"><Plus size={10} className="text-slate-300" /></button>
+                        <button onClick={() => setCart(prev => prev.filter(i => !isSameLine(i)))} aria-label="Quitar del carrito" className="w-6 h-6 text-red-500 hover:bg-red-500/20 rounded flex items-center justify-center transition-colors ml-1"><Trash2 size={10} /></button>
                       </div>
                     )}
                     <span className="text-xs font-mono text-amber-400 w-16 text-right flex-shrink-0">{formatMoney((item.price || 0) * (Number(item.qty) || 0), currencySymbol)}</span>

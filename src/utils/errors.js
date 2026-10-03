@@ -30,6 +30,7 @@
 // PostgrestError con un `code` de Postgres/PostgREST, así que el mapa de
 // abajo se actualizó para reflejar eso.
 // ─────────────────────────────────────────────────────────────────────────────
+import { logError } from "./logger";
 
 const POSTGRES_ERROR_MESSAGES = {
   // ── Errores propios, lanzados a mano dentro de las funciones RPC
@@ -127,7 +128,7 @@ export function getErrorMessage(err, fallback = DEFAULT_FALLBACK) {
  * @param {string} context  Prefijo descriptivo para la consola, ej. "Error guardando proveedor"
  */
 export function logAndGetErrorMessage(err, context, fallback = DEFAULT_FALLBACK) {
-  console.error(context, err);
+  logError(context, err);
   return getErrorMessage(err, fallback);
 }
 
@@ -156,7 +157,7 @@ export async function parseJsonResponse(res) {
   try {
     return JSON.parse(raw);
   } catch {
-    console.error(`[fetch] Respuesta no-JSON de ${res.url} (HTTP ${res.status}):`, raw.slice(0, 500));
+    logError(`[fetch] Respuesta no-JSON de ${res.url} (HTTP ${res.status}):`, raw.slice(0, 500));
     if (res.status >= 500) {
       throw new Error("El servidor tuvo un problema al procesar la solicitud. Intenta de nuevo en unos segundos — si persiste, avísanos.");
     }

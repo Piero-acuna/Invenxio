@@ -19,6 +19,7 @@
 //      cualquier INSERT/UPDATE/DELETE de esa tabla para esa empresa.
 // ─────────────────────────────────────────────────────────────────────────────
 import { supabase } from "../../lib/supabaseClient";
+import { logError } from "../../utils/logger";
 
 export { supabase };
 
@@ -52,7 +53,7 @@ export function paramsToSnake(obj) {
 /** Lanza si Supabase devolvió error — mismo patrón que un throw de Firestore. */
 export function assertNoError(error, context) {
   if (error) {
-    console.error(`[supabase] ${context}:`, error);
+    logError(`[supabase] ${context}:`, error);
     throw new Error(error.message || `Error en ${context}`);
   }
 }
@@ -187,7 +188,7 @@ export function subscribeToCollection(companyId, table, onData, orderField = "cr
     if (limit) query = query.limit(limit);
     const { data, error } = await query;
     if (error) {
-      console.error(`[supabase] subscribeToCollection(${tableName}):`, error);
+      logError(`[supabase] subscribeToCollection(${tableName}):`, error);
       return;
     }
     if (!cancelled) onData(rowsToCamel(data));
@@ -243,7 +244,7 @@ export function subscribeToRow(table, matchColumn, matchValue, onData) {
       .eq(matchColumn, matchValue)
       .maybeSingle();
     if (error) {
-      console.error(`[supabase] subscribeToRow(${table}):`, error);
+      logError(`[supabase] subscribeToRow(${table}):`, error);
       return;
     }
     if (!cancelled) onData(data ? rowToCamel(data) : null);

@@ -93,7 +93,7 @@ export default function SupplierPurchaseTab({
                           : `${pForm.product.packName} × ${pForm.product.packQty} und`})
                       </span>
                     )}
-                    <button onClick={() => setPForm(p => ({ ...p, product: null, productSearch: "" }))} className="ml-auto"><X size={13} className="text-slate-500" /></button>
+                    <button onClick={() => setPForm(p => ({ ...p, product: null, productSearch: "" }))} aria-label="Quitar producto seleccionado" className="ml-auto"><X size={13} className="text-slate-500" /></button>
                   </div>
                 )}
                 {pForm.product?.description && (

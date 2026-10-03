@@ -5,7 +5,6 @@
 // Extraído de InventorySystem.jsx al separar el monolito por módulos.
 // ─────────────────────────────────────────────────────────────────────────────
 import { useState, useMemo, useEffect } from "react";
-import { useConfirmDialog } from "../components/shared/ConfirmDialog";
 import {
   Search, X, Plus, Package, History, ArrowUpCircle, ArrowDownCircle,
   AlertTriangle, CheckCircle, Edit3, Box, Zap, Loader2, ScanBarcode, Save,
@@ -18,6 +17,7 @@ import {
 } from "../services/firestoreService";
 import { logAndGetErrorMessage } from "../utils/errors";
 import { StatusBadge, Spinner, STOCK_STATUS } from "../components/shared/StatusUI";
+import ConfirmDialog from "../components/shared/ConfirmDialog";
 import { BarcodeDisplay, BarcodeScanner } from "../components/BarcodeUI";
 import { generateBarcode } from "../lib/barcode";
 import { useAuth } from "../contexts/AuthContext";
@@ -131,7 +131,6 @@ const InventoryModule = ({
   expiryLots = [],
 }) => {
   const { companyCurrency } = useAuth();
-  const [confirm, ConfirmUI] = useConfirmDialog();
   const currencySymbol = companyCurrency.currencySymbol;
   // "products" y "suppliers" YA NO se suscriben acá — llegan como prop
   // desde InventorySystem.jsx (compartidos también con el Dashboard), en
@@ -890,23 +889,24 @@ const InventoryModule = ({
     setEditSaving(false);
   };
 
-  const handleDeleteProduct = async () => {
+  // HALLAZGO CORREGIDO: antes esto era un window.confirm() nativo + alert()
+  // nativo en el catch. Ahora solo abre el ConfirmDialog (ver render más
+  // abajo); confirmDeleteProduct() es la función que de verdad borra, y se
+  // la pasamos como onConfirm — si tira, el propio ConfirmDialog muestra
+  // err.message y queda abierto en vez de interrumpir con un alert().
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const handleDeleteProduct = () => {
     if (!selectedProduct) return;
-    const ok = await confirm({
-      title: "¿Eliminar producto?",
-      message: `Se eliminará "${selectedProduct.name}". Esta acción no se puede deshacer.`,
-      confirmText: "Eliminar",
-      danger: true,
-    });
-    if (ok) {
-      try {
-        await deleteProduct(companyId, selectedProduct.id);
-        setSelectedProdId(null);
-      } catch (err) {
-        alert(logAndGetErrorMessage(err, "Error al eliminar producto:", "Hubo un error al eliminar el producto."));
-      }
-    }
+    setConfirmDeleteOpen(true);
   };
+  async function confirmDeleteProduct() {
+    try {
+      await deleteProduct(companyId, selectedProduct.id);
+      setSelectedProdId(null);
+    } catch (err) {
+      throw new Error(logAndGetErrorMessage(err, "Error al eliminar producto:", "Hubo un error al eliminar el producto."));
+    }
+  }
 
   const stats = [
     { label: "Total Productos", value: products.length,                                      icon: <Box size={18} />,           color: "text-blue-400"    },
@@ -917,7 +917,6 @@ const InventoryModule = ({
 
   return (
     <div className="space-y-5">
-      {ConfirmUI}
       {/* Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-3">
         {stats.map((s, i) => (
@@ -1015,7 +1014,7 @@ const InventoryModule = ({
                     <td className="py-3 px-4 text-center"><StatusBadge status={p.status} /></td>
                     <td className="py-3 px-4 text-center">
                       {canEdit && (
-                        <button onClick={e => openEdit(p, e)}
+                        <button onClick={e => openEdit(p, e)} aria-label="Editar producto"
                           className="p-1.5 text-slate-500 hover:text-amber-400 hover:bg-slate-700 rounded-lg transition-colors">
                           <Edit3 size={13} />
                         </button>
@@ -1041,7 +1040,7 @@ const InventoryModule = ({
                 <p className="text-xs font-mono text-amber-400">{selectedProduct.sku}</p>
                 <h3 className="text-base sm:text-lg font-bold text-white truncate">{selectedProduct.name}</h3>
               </div>
-              <button onClick={() => setSelectedProdId(null)} className="ml-3 p-2 hover:bg-slate-800 rounded-lg text-slate-400 hover:text-white transition-colors flex-shrink-0"><X size={18} /></button>
+              <button onClick={() => setSelectedProdId(null)} aria-label="Cerrar" className="ml-3 p-2 hover:bg-slate-800 rounded-lg text-slate-400 hover:text-white transition-colors flex-shrink-0"><X size={18} /></button>
             </div>
             <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 sm:space-y-5">
               {/* Barcode */}
@@ -1236,7 +1235,7 @@ const InventoryModule = ({
           <div className="relative z-10 w-full max-w-lg bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden">
             <div className="flex items-center justify-between p-5 border-b border-slate-700">
               <h3 className="font-bold text-white flex items-center gap-2"><Plus size={16} className="text-amber-400" />Nuevo Producto</h3>
-              <button onClick={() => setShowNewProd(false)} className="p-2 hover:bg-slate-800 rounded-lg text-slate-400"><X size={18} /></button>
+              <button onClick={() => setShowNewProd(false)} aria-label="Cerrar" className="p-2 hover:bg-slate-800 rounded-lg text-slate-400"><X size={18} /></button>
             </div>
             <div className="p-5 overflow-y-auto max-h-[70vh] space-y-4">
               {/* Destino — Inventario y Almacén son catálogos totalmente
@@ -1639,7 +1638,7 @@ const InventoryModule = ({
                 <h3 className="font-bold text-white flex items-center gap-2"><Edit3 size={16} className="text-amber-400" />Editar Producto</h3>
                 <p className="text-xs text-slate-500 font-mono mt-0.5">{editProd.sku}</p>
               </div>
-              <button onClick={() => setEditProd(null)} className="p-2 hover:bg-slate-800 rounded-lg text-slate-400"><X size={18} /></button>
+              <button onClick={() => setEditProd(null)} aria-label="Cerrar" className="p-2 hover:bg-slate-800 rounded-lg text-slate-400"><X size={18} /></button>
             </div>
             <div className="p-5 overflow-y-auto max-h-[70vh] space-y-4">
               {/* Identificación */}
@@ -1853,6 +1852,16 @@ const InventoryModule = ({
       {scannerTarget && (
         <BarcodeScanner onDetected={handleBarcodeScan} onClose={() => setScannerTarget(null)} />
       )}
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        title="Eliminar producto"
+        message={`¿Estás seguro de que quieres eliminar "${selectedProduct?.name}"? Esta acción no se puede deshacer.`}
+        confirmLabel="Eliminar"
+        destructive
+        onConfirm={confirmDeleteProduct}
+        onClose={() => setConfirmDeleteOpen(false)}
+      />
     </div>
   );
 };

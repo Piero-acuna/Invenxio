@@ -23,6 +23,7 @@
 import { useState, useEffect } from "react";
 import { getDashboardTransactionsSummary } from "../services/firestore/transactions";
 import { supabase, uniqueChannelName, subscribeToChannel } from "../services/firestore/shared";
+import { logError } from "../utils/logger";
 
 const EMPTY_SUMMARY = {
   salesToday: { count: 0, total: 0 },
@@ -45,7 +46,7 @@ export function useDashboardTransactionsSummary(companyId) {
         const data = await getDashboardTransactionsSummary(companyId);
         if (!cancelled) setSummary({ ...EMPTY_SUMMARY, ...data });
       } catch (err) {
-        console.error("[useDashboardTransactionsSummary]", err);
+        logError("[useDashboardTransactionsSummary]", err);
         if (!cancelled) setSummary(EMPTY_SUMMARY);
       } finally {
         if (!cancelled) setLoading(false);

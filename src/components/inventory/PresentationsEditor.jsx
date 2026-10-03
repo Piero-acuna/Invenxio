@@ -43,7 +43,7 @@ const PresentationsEditor = ({ presentations, onChange, currencySymbol, onScanRe
                 placeholder="Ej: Unidad, Pack, Caja"
                 className="flex-1 px-2.5 py-1.5 bg-slate-800 border border-slate-700 rounded-lg text-sm font-semibold text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500 transition-colors" />
               {!pres.locked && (
-                <button type="button" onClick={() => removeRow(i)} title="Quitar presentación"
+                <button type="button" onClick={() => removeRow(i)} title="Quitar presentación" aria-label="Quitar presentación"
                   className="shrink-0 p-1.5 text-slate-500 hover:text-red-400 transition-colors">
                   <X size={14} />
                 </button>
@@ -69,7 +69,7 @@ const PresentationsEditor = ({ presentations, onChange, currencySymbol, onScanRe
                   <input value={pres.barcode} onChange={e => updateRow(i, { barcode: e.target.value })}
                     placeholder="Auto"
                     className="w-full min-w-0 px-2 py-1.5 bg-slate-800 border border-slate-700 rounded-lg text-xs text-slate-200 font-mono placeholder-slate-500 focus:outline-none focus:border-amber-500 transition-colors" />
-                  <button type="button" onClick={() => onScanRequest(i)} title="Escanear"
+                  <button type="button" onClick={() => onScanRequest(i)} title="Escanear" aria-label="Escanear código de barras"
                     className="shrink-0 px-2 py-1.5 bg-slate-700 hover:bg-slate-600 border border-slate-600 text-slate-300 rounded-lg transition-colors">
                     <ScanBarcode size={13} />
                   </button>

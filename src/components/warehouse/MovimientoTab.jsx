@@ -185,7 +185,7 @@ export default function MovimientoTab({ locations, warehouseProducts, storeProdu
                   <Package size={13} className="text-amber-400 flex-shrink-0" />
                   <span className="text-sm text-amber-400 font-medium truncate">{form.product.name}</span>
                   <span className="text-xs font-mono text-slate-500 ml-1">{form.product.sku}</span>
-                  <button onClick={() => { setF("product", null); setF("productSearch", ""); }} className="ml-auto"><X size={13} className="text-slate-500" /></button>
+                  <button onClick={() => { setF("product", null); setF("productSearch", ""); }} aria-label="Quitar producto seleccionado" className="ml-auto"><X size={13} className="text-slate-500" /></button>
                 </div>
               )}
               {form.product?.description && (
@@ -270,7 +270,7 @@ export default function MovimientoTab({ locations, warehouseProducts, storeProdu
                       <span className="text-sm text-sky-300 font-medium truncate">{form.storeProduct.name}</span>
                       <span className="text-xs font-mono text-slate-500 ml-1">{form.storeProduct.sku}</span>
                       <span className="text-xs font-mono text-slate-500 ml-auto">Stock tienda: {form.storeProduct.stock ?? 0}</span>
-                      <button onClick={() => { setF("storeProduct", null); setF("storeProductSearch", ""); }}><X size={13} className="text-slate-500" /></button>
+                      <button onClick={() => { setF("storeProduct", null); setF("storeProductSearch", ""); }} aria-label="Quitar producto seleccionado"><X size={13} className="text-slate-500" /></button>
                     </div>
                     {form.storeProduct.description && <p className="text-[11px] text-slate-500 mt-1">{form.storeProduct.description}</p>}
                     {form.storeProduct.name?.trim().toLowerCase() !== form.product?.name?.trim().toLowerCase() && (

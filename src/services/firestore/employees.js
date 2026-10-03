@@ -2,6 +2,7 @@
 // src/services/firestore/employees.js — versión Supabase
 // ─────────────────────────────────────────────────────────────────────────────
 import { supabase, rowsToCamel, assertNoError, uniqueChannelName, subscribeToChannel } from "./shared";
+import { logError } from "../../utils/logger";
 
 export function subscribeToEmployees(companyId, onData) {
   let cancelled = false;
@@ -9,7 +10,7 @@ export function subscribeToEmployees(companyId, onData) {
   async function fetchAll() {
     const { data, error } = await supabase.from("users").select("*").eq("company_id", companyId);
     if (error) {
-      console.error("[supabase] subscribeToEmployees:", error);
+      logError("[supabase] subscribeToEmployees:", error);
       return;
     }
     if (!cancelled) {

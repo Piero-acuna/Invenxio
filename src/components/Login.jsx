@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import { COUNTRIES } from "../config/countryConfig";
+import { logError } from "../utils/logger";
 
 // ── Ícono Google SVG ──────────────────────────────────────────────────────────
 const GoogleIcon = () => (
@@ -97,7 +98,19 @@ export default function Login() {
       try {
         await resetPassword(email);
         setSuccess("¡Enlace enviado! Revisa tu bandeja de entrada.");
-      } catch { /* Error ya manejado por AuthContext.setAuthError — no requiere acción adicional acá */ }
+      } catch (err) {
+        // HALLAZGO CORREGIDO: este catch estaba vacío. resetPassword() ya
+        // deja un mensaje listo para el usuario en `authError` (ver
+        // AuthContext.jsx: setAuthError(friendlyError(error)) ANTES de
+        // relanzar, en todos los casos conocidos), así que no hace falta
+        // tocar la UI acá — pero silenciar el error por completo (catch {})
+        // significa que si algún día aparece un error que AuthContext no
+        // contempló (un bug, un caso nuevo de Supabase), el usuario se queda
+        // sin ningún mensaje Y sin rastro en consola para diagnosticarlo.
+        // logError (ver utils/logger.js) como mínimo deja ese rastro en
+        // consola durante desarrollo, para poder diagnosticarlo.
+        logError("Error al enviar el enlace de recuperación:", err);
+      }
       setLoading(false);
       return;
     }
@@ -106,7 +119,13 @@ export default function Login() {
     try {
       if (mode === "login")    await login(email, password);
       if (mode === "register") await register(email, password, name, company, country);
-    } catch { /* Error ya manejado por AuthContext.setAuthError — no requiere acción adicional acá */ }
+    } catch (err) {
+      // Mismo caso que arriba: login()/register() ya setean `authError`
+      // antes de relanzar — este catch solo evita que la rejection quede
+      // sin atrapar y deja el error en consola por si no fue uno de los
+      // casos ya traducidos.
+      logError("Error al iniciar sesión / registrarse:", err);
+    }
     setLoading(false);
   }
 
@@ -115,7 +134,10 @@ export default function Login() {
     setGoogleLoad(true);
     try {
       await loginWithGoogle();
-    } catch { /* Error ya manejado por AuthContext.setAuthError — no requiere acción adicional acá */ }
+    } catch (err) {
+      // Mismo caso: loginWithGoogle() ya deja el mensaje en `authError`.
+      logError("Error al iniciar sesión con Google:", err);
+    }
     setGoogleLoad(false);
   }
 

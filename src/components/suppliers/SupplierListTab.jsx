@@ -26,6 +26,7 @@ export default function SupplierListTab({
               <button
                 onClick={e => onToggleStatus(e, s)}
                 title={s.status === "Activo" ? "Click para desactivar" : "Click para activar"}
+                aria-label={s.status === "Activo" ? "Proveedor activo — click para desactivar" : "Proveedor inactivo — click para activar"}
                 className={`text-xs px-2.5 py-0.5 rounded-full border transition-colors ${
                   s.status === "Activo"
                     ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400 hover:bg-red-500/10 hover:border-red-500/30 hover:text-red-400"
@@ -70,14 +71,14 @@ export default function SupplierListTab({
             {canManageSuppliers && (
               <button onClick={e => { e.stopPropagation(); onEditSupplier(s); }}
                 className="py-2 px-3 text-xs font-semibold rounded-lg border border-transparent text-slate-400 hover:border-amber-500/30 hover:text-amber-400 hover:bg-amber-500/10 transition-colors"
-                title="Editar proveedor">
+                title="Editar proveedor" aria-label="Editar proveedor">
                 <Edit3 size={12} />
               </button>
             )}
             {canDelete && (
               <button onClick={e => { e.stopPropagation(); onDeleteSupplier(s); }}
                 className="py-2 px-3 text-xs font-semibold rounded-lg border border-transparent text-slate-500 hover:border-red-500/30 hover:text-red-400 hover:bg-red-500/10 transition-colors"
-                title="Eliminar Proveedor">
+                title="Eliminar Proveedor" aria-label="Eliminar proveedor">
                 <Trash2 size={12} />
               </button>
             )}

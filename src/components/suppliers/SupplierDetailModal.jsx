@@ -34,7 +34,7 @@ export default function SupplierDetailModal({
             <h3 className="font-bold text-white truncate">{supplier.name}</h3>
             {supplier.ruc && <p className="text-xs text-slate-400">RUC/DNI: {supplier.ruc}</p>}
           </div>
-          <button onClick={onClose} className="p-2 hover:bg-slate-800 rounded-lg text-slate-400 flex-shrink-0 ml-3"><X size={18} /></button>
+          <button onClick={onClose} aria-label="Cerrar" className="p-2 hover:bg-slate-800 rounded-lg text-slate-400 flex-shrink-0 ml-3"><X size={18} /></button>
         </div>
 
         {/* Stats rápidas */}

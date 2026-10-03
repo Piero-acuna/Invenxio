@@ -42,7 +42,7 @@ export default function AddStockModal({ product, locations, companyId, userName,
       <div className="bg-slate-800 border border-slate-700 rounded-2xl p-4 w-full max-w-sm space-y-3 overflow-y-auto max-h-[90vh]" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <p className="text-sm font-bold text-white">Agregar stock — {product.name}</p>
-          <button onClick={onClose} className="text-slate-500 hover:text-slate-300"><X size={15}/></button>
+          <button onClick={onClose} aria-label="Cerrar" className="text-slate-500 hover:text-slate-300"><X size={15}/></button>
         </div>
         {error && <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/30 px-3 py-2 rounded-lg">{error}</p>}
         <div>

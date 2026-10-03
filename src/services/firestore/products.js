@@ -5,6 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { supabase, paramsToSnake, assertNoError, rowsToCamel, uniqueChannelName, subscribeToChannel } from "./shared";
 import { getLocalDateTimeParams } from "../../utils/localDateTime";
+import { logError } from "../../utils/logger";
 
 export async function addProduct(companyId, product) {
   const payload = { ...paramsToSnake(product), company_id: companyId };
@@ -43,7 +44,7 @@ export function subscribeToProductHistory(companyId, productId, onData, maxEntri
       .order("created_at", { ascending: false })
       .limit(maxEntries);
     if (error) {
-      console.error("[supabase] subscribeToProductHistory:", error);
+      logError("[supabase] subscribeToProductHistory:", error);
       return;
     }
     if (!cancelled) onData(rowsToCamel(data));

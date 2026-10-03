@@ -420,7 +420,7 @@ export default function DeviceSettingsModal({ onClose }) {
       <div className="relative z-10 w-full max-w-md bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
         <div className="flex items-center justify-between p-4 border-b border-slate-700 flex-shrink-0">
           <h3 className="font-bold text-white text-sm">Dispositivos de Punto de Venta</h3>
-          <button onClick={onClose} className="p-1.5 hover:bg-slate-800 rounded-lg text-slate-400 transition-colors">
+          <button onClick={onClose} aria-label="Cerrar" className="p-1.5 hover:bg-slate-800 rounded-lg text-slate-400 transition-colors">
             <X size={16} />
           </button>
         </div>

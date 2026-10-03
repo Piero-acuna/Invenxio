@@ -21,6 +21,7 @@ import { Spinner } from "./shared/StatusUI";
 import { useAuth } from "../contexts/AuthContext";
 import { formatMoney } from "../utils/currency";
 import { calcGrossProfit, calcGlobalMarginPercent } from "../utils/finance";
+import { logError } from "../utils/logger";
 
 // ─── HISTORY TABLE ────────────────────────────────────────────────────────────
 const TransactionHistory = ({ transactions: rawTransactions, warehouseMovements = [], supplierSales = [], productAdjustments = [], loading, canViewFinance, canPurchase, canSell, billing, companyId }) => {
@@ -393,7 +394,7 @@ const TransactionHistory = ({ transactions: rawTransactions, warehouseMovements 
       const params = await buildReceiptParams(t);
       emitReceiptDocument(params);
     } catch (err) {
-      if (import.meta.env.DEV) console.error("Error al generar comprobante:", err);
+      logError("Error al generar comprobante:", err);
     }
   }
 
@@ -410,7 +411,7 @@ const TransactionHistory = ({ transactions: rawTransactions, warehouseMovements 
       const params = await buildReceiptParams(t);
       printThermalReceipt({ ...params, width: billing?.printFormat === "termica_58" ? "58mm" : "80mm" });
     } catch (err) {
-      if (import.meta.env.DEV) console.error("Error al imprimir comprobante térmico:", err);
+      logError("Error al imprimir comprobante térmico:", err);
     }
   }
 
@@ -673,6 +674,7 @@ const TransactionHistory = ({ transactions: rawTransactions, warehouseMovements 
                             <button
                               onClick={() => handleReprint(t)}
                               title={billing?.printFormat?.startsWith("termica") ? "Imprimir comprobante (formato configurado)" : "Descargar comprobante PDF"}
+                              aria-label={billing?.printFormat?.startsWith("termica") ? "Imprimir comprobante" : "Descargar comprobante PDF"}
                               className="p-1.5 text-slate-500 hover:text-amber-400 hover:bg-slate-700 rounded-lg transition-colors"
                             >
                               <FileDown size={13} />
@@ -680,6 +682,7 @@ const TransactionHistory = ({ transactions: rawTransactions, warehouseMovements 
                             <button
                               onClick={() => handleReprintThermal(t)}
                               title="Imprimir en térmica"
+                              aria-label="Imprimir en térmica"
                               className="p-1.5 text-slate-500 hover:text-amber-400 hover:bg-slate-700 rounded-lg transition-colors"
                             >
                               <Printer size={13} />

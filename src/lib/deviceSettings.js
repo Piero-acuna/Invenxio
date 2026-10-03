@@ -10,6 +10,8 @@
 // se sincroniza entre dispositivos.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { logWarn } from "../utils/logger";
+
 const STORAGE_KEY = "invenxio_device_settings_v1";
 
 const DEFAULT_SETTINGS = {
@@ -41,7 +43,7 @@ function loadDeviceSettings() {
       printer: { ...DEFAULT_SETTINGS.printer, ...(parsed.printer || {}) },
     };
   } catch (err) {
-    if (import.meta.env.DEV) console.warn("No se pudo leer la configuración de dispositivos:", err);
+    logWarn("No se pudo leer la configuración de dispositivos:", err);
     return DEFAULT_SETTINGS;
   }
 }
@@ -52,7 +54,7 @@ function saveDeviceSettings(settings) {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
   } catch (err) {
-    if (import.meta.env.DEV) console.warn("No se pudo guardar la configuración de dispositivos:", err);
+    logWarn("No se pudo guardar la configuración de dispositivos:", err);
   }
 }
 
