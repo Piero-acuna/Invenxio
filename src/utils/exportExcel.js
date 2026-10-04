@@ -6,18 +6,19 @@
 // por ningún servidor — y respeta las columnas/datos que se le entreguen
 // (es responsabilidad de quien llama filtrar antes según permisos).
 //
-// Requiere el paquete "xlsx" (SheetJS). Si no está instalado, correr:
-//   npm install xlsx
+// PERF-02: xlsx (~1.2MB) se carga dinámicamente al exportar, no al arrancar
+// la app — así no entra en el bundle inicial.
 // ─────────────────────────────────────────────────────────────────────────────
-import * as XLSX from "xlsx";
 
 /**
  * @param {Array<Object>} rows      Filas ya formateadas como { "Encabezado": valor, ... }
  * @param {string}        filename  Nombre del archivo SIN extensión (se agrega .xlsx)
  * @param {string}        sheetName Nombre de la hoja dentro del Excel (máx. 31 caracteres)
  */
-export function exportToExcel(rows, filename, sheetName = "Datos") {
+export async function exportToExcel(rows, filename, sheetName = "Datos") {
   if (!rows || rows.length === 0) return;
+
+  const XLSX = await import("xlsx");
 
   const ws = XLSX.utils.json_to_sheet(rows);
 

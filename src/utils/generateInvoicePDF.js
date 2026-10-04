@@ -15,7 +15,6 @@
 // Requiere el paquete "jspdf". Si no está instalado, correr:
 //   npm install jspdf
 // ─────────────────────────────────────────────────────────────────────────────
-import jsPDF from "jspdf";
 
 // ── Paleta (coherente con la UI: acentos emerald sobre base slate) ──
 const COLOR = {
@@ -53,7 +52,7 @@ function setText(pdf, c) { pdf.setTextColor(c[0], c[1], c[2]); }
  * @param {string} [params.currencySymbol] Símbolo de moneda ("S/" o "$") — según el país de la empresa
  * @returns {boolean} true si se generó y descargó correctamente
  */
-export function generateInvoicePDF({
+export async function generateInvoicePDF({
   billing, docType = "VENTA", partyLabel = "Cliente", partyName = "",
   items = [], total = 0, invoiceNumber, note = "", currencySymbol = "S/",
   paymentMethod,
@@ -68,6 +67,7 @@ export function generateInvoicePDF({
   // de hoy (emisión en el momento).
   date,
 }) {
+  const { default: jsPDF } = await import("jspdf");
   const pdf = new jsPDF({ unit: "mm", format: "a4" });
   const pageW = 210;
   const marginX = 18;

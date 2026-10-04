@@ -9,6 +9,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { timingSafeEqual } from "crypto";
 import { supabaseAdmin } from "./_supabaseAdmin.js";
+import { checkRateLimit } from "./_rateLimit.js";
 
 function safeEqual(a, b) {
   const bufA = Buffer.from(String(a));
@@ -30,6 +31,8 @@ export default async function handler(req, res) {
       error: "Método no permitido.",
     });
   }
+
+  if (checkRateLimit(req, res, { maxHits: 5, windowMs: 60_000, keyPrefix: "grant-access" })) return;
 
   // 1. Validar secreto administrativo (comparación en tiempo constante para
   //    no filtrar información por timing).

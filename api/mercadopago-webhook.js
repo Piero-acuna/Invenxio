@@ -28,9 +28,26 @@
 // URL de producción → https://TU-DOMINIO.vercel.app/api/mercadopago-webhook
 // → eventos "Pagos".
 // ─────────────────────────────────────────────────────────────────────────────
+import { createHmac } from "crypto";
 import { supabaseAdmin } from "./_supabaseAdmin.js";
+import { checkRateLimit } from "./_rateLimit.js";
 
 import { PLAN_DAYS } from "../src/config/pricing.js";
+
+function verifyWebhookSignature(req) {
+  const secret = process.env.MP_WEBHOOK_SECRET;
+  if (!secret) return; // no secret configured, skip verification
+  const xSignature = req.headers["x-signature"] || "";
+  const xRequestId = req.headers["x-request-id"] || "";
+  const dataId = req.query?.["data.id"] || req.body?.data?.id || "";
+  const parts = Object.fromEntries(xSignature.split(",").map(p => p.split("=")));
+  const ts = parts.ts;
+  const v1 = parts.v1;
+  if (!ts || !v1) throw Object.assign(new Error("Firma inválida."), { status: 401 });
+  const manifest = `id:${dataId};request-id:${xRequestId};ts:${ts};`;
+  const computed = createHmac("sha256", secret).update(manifest).digest("hex");
+  if (computed !== v1) throw Object.assign(new Error("Firma inválida."), { status: 401 });
+}
 
 export default async function handler(req, res) {
   // Mercado Pago también manda pings GET al configurar el webhook —
@@ -39,7 +56,10 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true });
   }
 
+  if (checkRateLimit(req, res, { maxHits: 60, windowMs: 60_000, keyPrefix: "mp-webhook" })) return;
+
   try {
+    verifyWebhookSignature(req);
     // Mercado Pago manda el ID del pago de varias formas según el tipo de
     // notificación (IPN clásico vs. Webhooks nuevos) — cubrimos ambas.
     const body = req.body || {};

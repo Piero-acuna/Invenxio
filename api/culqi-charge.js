@@ -30,6 +30,7 @@
 //   SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY → las mismas que usa api/_supabaseAdmin.js
 // ─────────────────────────────────────────────────────────────────────────────
 import { supabaseAdmin, verifyBearerToken } from "./_supabaseAdmin.js";
+import { checkRateLimit } from "./_rateLimit.js";
 
 import { PLAN_AMOUNT_CENTS, PLAN_DAYS } from "../src/config/pricing.js";
 
@@ -37,6 +38,8 @@ export default async function handler(req, res) {
   if (req.method !== "POST") {
     return res.status(405).json({ ok: false, error: "Método no permitido" });
   }
+
+  if (checkRateLimit(req, res, { maxHits: 5, windowMs: 60_000, keyPrefix: "culqi-charge" })) return;
 
   try {
     // 1. Verificar identidad: el token de sesión que manda el navegador

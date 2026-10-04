@@ -135,7 +135,11 @@ export function AuthProvider({ children }) {
           // Posible condición de carrera con register() todavía escribiendo
           // el perfil (create_company() es una sola RPC atómica, pero puede
           // no haber terminado de resolver cuando llega este listener).
-          await new Promise((r) => setTimeout(r, 600));
+          // ARCH-04: Exponential backoff en vez de delay fijo — reduce la
+          // probabilidad de race conditions sin esperar de más en el caso
+          // feliz (intento 1: 500ms, intento 2: 1s, intento 3: 2s).
+          const delay = Math.min(500 * Math.pow(2, attempt), 4000);
+          await new Promise((r) => setTimeout(r, delay));
           return loadProfile(user, attempt + 1);
         } else {
           setAuthError("Esta cuenta no tiene una empresa asociada. Si eras empleado, pide al Dueño que te registre de nuevo.");

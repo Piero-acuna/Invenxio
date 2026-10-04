@@ -24,11 +24,14 @@
 // de firestore.rules ya advertía que podía pasar por condiciones de carrera.
 // ─────────────────────────────────────────────────────────────────────────────
 import { supabaseAdmin, verifyBearerToken } from "./_supabaseAdmin.js";
+import { checkRateLimit } from "./_rateLimit.js";
 
 export default async function handler(req, res) {
   if (req.method !== "POST") {
     return res.status(405).json({ ok: false, error: "Método no permitido." });
   }
+
+  if (checkRateLimit(req, res, { maxHits: 10, windowMs: 60_000, keyPrefix: "create-employee" })) return;
 
   try {
     const caller = await verifyBearerToken(req);
@@ -37,6 +40,21 @@ export default async function handler(req, res) {
     const { email, password, name, permissions, companyId } = req.body || {};
     if (!email || !password || !name || !companyId) {
       return res.status(400).json({ ok: false, error: "Faltan datos (email, password, name, companyId)." });
+    }
+    // SEC-04: Validar longitudes y formato para evitar inyección de datos
+    // masivos o malformados. bcrypt trunca a 72 bytes, así que contraseñas
+    // más largas dan falsa sensación de seguridad.
+    if (typeof name !== "string" || name.length > 100) {
+      return res.status(400).json({ ok: false, error: "El nombre no puede superar los 100 caracteres." });
+    }
+    if (typeof email !== "string" || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ ok: false, error: "El correo electrónico no es válido." });
+    }
+    if (typeof password !== "string" || password.length < 6 || password.length > 72) {
+      return res.status(400).json({ ok: false, error: "La contraseña debe tener entre 6 y 72 caracteres." });
+    }
+    if (typeof companyId !== "string" || companyId.length > 100) {
+      return res.status(400).json({ ok: false, error: "El companyId no es válido." });
     }
 
     // El que llama debe ser el Dueño ACTIVO de esa misma empresa.

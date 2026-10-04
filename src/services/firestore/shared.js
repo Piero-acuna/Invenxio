@@ -156,20 +156,10 @@ export function subscribeToChannel({ buildChannel, refetch }) {
  * onData, orderField) → unsubscribe().
  */
 export function subscribeToCollection(companyId, table, onData, orderField = "createdAt", limit = null) {
-  // BUG QUE ESTO EVITA: los módulos llaman a este hook con el mismo nombre
-  // "camelCase" que usaba la colección de Firestore (ej. "supplierSales",
-  // "warehouseMovements"), pero las tablas reales en Postgres están en
-  // snake_case ("supplier_sales", "warehouse_movements") — nombres de tabla
-  // distintos no son lo mismo que nombres de COLUMNA distintos: Postgres no
-  // hace ningún tipo de match insensible a mayúsculas/guiones bajos para
-  // relaciones. Sin esta conversión, `.from("supplierSales")` fallaba con
-  // "relation does not exist", el catch silencioso de abajo solo hacía
-  // console.error sin llamar a onData(), y el `loading` del hook useCollection
-  // se quedaba en `true` para siempre — eso es lo que colgaba el Dashboard
-  // (ver loadingSS en DashboardModule.jsx).
   const tableName = camelToSnakeStr(table);
   const orderCol = camelToSnakeStr(orderField);
   let cancelled = false;
+  let currentData = [];
 
   async function fetchAll() {
     let query = supabase
@@ -177,39 +167,55 @@ export function subscribeToCollection(companyId, table, onData, orderField = "cr
       .select("*")
       .eq("company_id", companyId)
       .order(orderCol, { ascending: false });
-    // `limit`: sin esto, cada carga (y cada evento de realtime — una fila
-    // nueva dispara una re-consulta de TODA la tabla) descarga la tabla
-    // completa de la empresa entera, sin importar cuánto haya crecido. Para
-    // catálogos (products, suppliers, ubicaciones) eso es correcto — se
-    // necesitan todos. Para tablas tipo "historial" (transactions,
-    // warehouse_movements) que solo crecen con el tiempo, quien llama puede
-    // pasar un límite razonable (ver MovementsModule.jsx / SuppliersModule.jsx)
-    // para traer solo lo reciente en vez de años de historial cada vez.
     if (limit) query = query.limit(limit);
     const { data, error } = await query;
     if (error) {
       logError(`[supabase] subscribeToCollection(${tableName}):`, error);
       return;
     }
-    if (!cancelled) onData(rowsToCamel(data));
+    if (!cancelled) {
+      currentData = rowsToCamel(data);
+      onData(currentData);
+    }
   }
 
   fetchAll();
 
-  // BUG DE RENDIMIENTO QUE ESTO EVITA: `event: "*"` dispara un evento de
-  // Realtime POR CADA FILA que cambia — no uno por operación. Una venta con
-  // 5 productos en el carrito (record_sale) hace 5 INSERT en `transactions`
-  // en una sola llamada RPC, pero eso genera 5 eventos de Realtime casi
-  // simultáneos, y sin este debounce cada uno disparaba su PROPIA
-  // re-consulta completa de la tabla — 5 lecturas idénticas donde bastaba
-  // con 1. El debounce junta cualquier ráfaga de eventos que llegue dentro
-  // de esta ventana en una sola re-consulta al final.
-  const DEBOUNCE_MS = 300;
-  let debounceTimer = null;
-  const scheduleFetch = () => {
-    if (debounceTimer) clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(fetchAll, DEBOUNCE_MS);
-  };
+  // PERF-01: Manejo incremental de eventos de Realtime.
+  // En vez de re-descargar la tabla entera por cada INSERT/UPDATE/DELETE,
+  // se aplica el cambio directamente sobre el array local `currentData`.
+  // Esto reduce el tráfico de red de O(N) a O(1) por evento.
+  function handleRealtimeEvent(payload) {
+    if (cancelled) return;
+    const { eventType } = payload;
+
+    if (eventType === "INSERT" && payload.new) {
+      const newRow = rowToCamel(payload.new);
+      // Insertar al inicio (order desc por created_at) y respetar el limit
+      currentData = [newRow, ...currentData];
+      if (limit && currentData.length > limit) currentData = currentData.slice(0, limit);
+    } else if (eventType === "UPDATE" && payload.new) {
+      const updated = rowToCamel(payload.new);
+      const idx = currentData.findIndex(r => r.id === updated.id);
+      if (idx >= 0) {
+        currentData = [...currentData];
+        currentData[idx] = updated;
+      } else {
+        // Row not in local data (could be new from another filter), refetch
+        fetchAll();
+        return;
+      }
+    } else if (eventType === "DELETE" && payload.old) {
+      const deletedId = payload.old.id;
+      currentData = currentData.filter(r => r.id !== deletedId);
+    } else {
+      // Evento desconocido o sin payload — fallback a refetch completo
+      fetchAll();
+      return;
+    }
+
+    onData([...currentData]);
+  }
 
   function buildChannel() {
     return supabase
@@ -217,7 +223,7 @@ export function subscribeToCollection(companyId, table, onData, orderField = "cr
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: tableName, filter: `company_id=eq.${companyId}` },
-        scheduleFetch
+        handleRealtimeEvent
       )
       .subscribe();
   }
@@ -225,7 +231,6 @@ export function subscribeToCollection(companyId, table, onData, orderField = "cr
 
   return () => {
     cancelled = true;
-    if (debounceTimer) clearTimeout(debounceTimer);
     unsubscribeChannel();
   };
 }

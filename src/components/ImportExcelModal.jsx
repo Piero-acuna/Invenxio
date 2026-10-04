@@ -81,15 +81,23 @@ export default function ImportExcelModal({
     setStage("importing");
     setProgress(0);
     const out = [];
-    for (let i = 0; i < validRows.length; i++) {
-      const row = validRows[i];
-      try {
-        await onImportRow(row.values);
-        out.push({ ...row, importOk: true, importError: null });
-      } catch (err) {
-        out.push({ ...row, importOk: false, importError: logAndGetErrorMessage(err, `Error al importar "${row.label}":`) });
-      }
-      setProgress(i + 1);
+    // QUAL-02: Importar en lotes de 20 filas para reducir actualizaciones de
+    // estado y mejorar el rendimiento con archivos grandes.
+    const BATCH_SIZE = 20;
+    for (let i = 0; i < validRows.length; i += BATCH_SIZE) {
+      const batch = validRows.slice(i, i + BATCH_SIZE);
+      const batchResults = await Promise.allSettled(
+        batch.map(async (row) => {
+          try {
+            await onImportRow(row.values);
+            return { ...row, importOk: true, importError: null };
+          } catch (err) {
+            return { ...row, importOk: false, importError: logAndGetErrorMessage(err, `Error al importar "${row.label}":`) };
+          }
+        })
+      );
+      out.push(...batchResults.map(r => r.value));
+      setProgress(Math.min(i + BATCH_SIZE, validRows.length));
     }
     setResults(out);
     setStage("done");
