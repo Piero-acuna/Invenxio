@@ -31,6 +31,7 @@
 import { createHmac } from "crypto";
 import { supabaseAdmin } from "./_supabaseAdmin.js";
 import { checkRateLimit } from "./_rateLimit.js";
+import { applyPayment } from "./_billing.js";
 
 import { PLAN_DAYS } from "../src/config/pricing.js";
 
@@ -106,26 +107,27 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: false });
     }
 
-    // 2. Pago confirmado de verdad → recién ACÁ se marca la empresa como
-    //    pagada, 30 días desde ahora. Igual que en culqi-charge.js.
-    const paidUntil = new Date(Date.now() + PLAN_DAYS * 24 * 60 * 60 * 1000);
+    // 2. Pago confirmado de verdad → se aplica con apply_subscription_payment()
+    //    (migración 0030): IDEMPOTENTE por payment.id —Mercado Pago repite las
+    //    notificaciones y un duplicado no puede extender dos veces— y SUMA los
+    //    30 días al tiempo que reste en vez de reiniciar el contador.
     const admin = supabaseAdmin();
-    const { error: upsertErr } = await admin.from("subscriptions").upsert(
-      {
-        company_id: companyId,
-        status: "active",
-        plan: "monthly",
-        paid_until: paidUntil.toISOString(),
-        last_payment_at: new Date().toISOString(),
-        last_charge_id: String(payment.id),
-        payment_gateway: "mercadopago",
-        currency_code: "USD",
-      },
-      { onConflict: "company_id" }
-    );
-    if (upsertErr) {
-      console.error("mercadopago-webhook: error escribiendo subscripción", upsertErr);
-      return res.status(200).json({ ok: false }); // 200 igual, para no generar reintentos infinitos
+    try {
+      await applyPayment(admin, {
+        companyId,
+        gateway: "mercadopago",
+        chargeId: payment.id,
+        amountCents: Number.isFinite(Number(payment.transaction_amount)) ? Math.round(Number(payment.transaction_amount) * 100) : null,
+        currency: "USD",
+        days: PLAN_DAYS,
+      });
+    } catch (applyErr) {
+      console.error("mercadopago-webhook: error aplicando el pago", paymentId, applyErr?.message || applyErr);
+      // Datos que nunca van a funcionar (companyId inválido / inexistente): 200 para no
+      // generar reintentos infinitos. Cualquier otro fallo (base caída…): 500 para que
+      // Mercado Pago REINTENTE — es seguro porque apply es idempotente.
+      const permanent = ["22P02", "P0002", "22023", "42501"].includes(applyErr?.code);
+      return res.status(permanent ? 200 : 500).json({ ok: false });
     }
 
     return res.status(200).json({ ok: true });
