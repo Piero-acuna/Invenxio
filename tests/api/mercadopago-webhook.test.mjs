@@ -14,7 +14,7 @@ mock.module(new URL("../../api/_supabaseAdmin.js", import.meta.url).href, {
     verifyBearerToken: async () => ({ id: CID }),
   },
 });
-mock.module(new URL("../../api/_rateLimit.js", import.meta.url).href, { namedExports: { checkRateLimit: () => false } });
+mock.module(new URL("../../api/_rateLimit.js", import.meta.url).href, { namedExports: { rateLimited: async () => false } });
 const { default: handler } = await import("../../api/mercadopago-webhook.js");
 
 let mpPayment;

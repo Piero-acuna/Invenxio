@@ -18,6 +18,7 @@ import {
 import { PERMISSION_GROUPS, defaultPermissions, getEffectivePermissions } from "../config/permissions";
 import { COUNTRIES, getCountryConfig } from "../config/countryConfig";
 import { logAndGetErrorMessage } from "../utils/errors";
+import { validatePassword, generateTempPassword } from "../utils/passwordPolicy";
 import PaywallScreen from "./PaywallScreen";
 import DeviceSettingsModal from "./DeviceSettingsModal";
 
@@ -774,7 +775,7 @@ function EmployeeRow({ emp, isSelf, onChangePermissions, onToggleActive }) {
 }
 
 // ── Mini formulario de alta de empleado ───────────────────────────────────────
-function EmployeeForm({ onSubmit, onCancel }) {
+export function EmployeeForm({ onSubmit, onCancel }) {
   const [name,        setName]        = useState("");
   const [email,       setEmail]       = useState("");
   const [password,    setPassword]    = useState("");
@@ -782,15 +783,14 @@ function EmployeeForm({ onSubmit, onCancel }) {
   const [loading,     setLoading]     = useState(false);
   const [error,       setError]       = useState("");
   const [success,     setSuccess]     = useState(false);
+  const [showPw,      setShowPw]      = useState(false);
 
   async function handleSubmit() {
     setError("");
-    if (!name || !email || password.length < 6) {
-      setError(!password || password.length < 6
-        ? "La contraseña debe tener al menos 6 caracteres."
-        : "Completa nombre y correo.");
-      return;
-    }
+    if (!name || !email) { setError("Completa nombre y correo."); return; }
+    // Misma política que valida el servidor (api/create-employee.js): ahí es obligatoria.
+    const pw = validatePassword(password, { email, name });
+    if (!pw.ok) { setError(pw.message); return; }
     setLoading(true);
     try {
       await onSubmit({ name, email, password, permissions });
@@ -804,7 +804,12 @@ function EmployeeForm({ onSubmit, onCancel }) {
   if (success) {
     return (
       <div className="flex items-center gap-2 p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-xs text-emerald-400">
-        <CheckCircle size={14} /> ¡Empleado registrado! Ya puede iniciar sesión.
+        <CheckCircle size={14} className="flex-shrink-0" />
+        <span>
+          ¡Empleado registrado! Ya puede iniciar sesión. Contraseña temporal:{" "}
+          <code className="px-1 py-0.5 bg-slate-900 rounded text-emerald-300 select-all">{password}</code>
+          {" "}— deberá cambiarla en su primer ingreso.
+        </span>
       </div>
     );
   }
@@ -818,7 +823,20 @@ function EmployeeForm({ onSubmit, onCancel }) {
       )}
       <InputMini icon={<UserIcon size={12} />} placeholder="Nombre del empleado" value={name} onChange={setName} />
       <InputMini icon={<Mail size={12} />} placeholder="correo@empresa.com" value={email} onChange={setEmail} type="email" />
-      <InputMini icon={<Lock size={12} />} placeholder="Contraseña temporal" value={password} onChange={setPassword} type="password" />
+      <div className="flex gap-2">
+        <div className="flex-1">
+          <InputMini icon={<Lock size={12} />} placeholder="Contraseña temporal (mín. 10)" value={password} onChange={setPassword} type={showPw ? "text" : "password"} />
+        </div>
+        <button type="button" onClick={() => { setPassword(generateTempPassword()); setShowPw(true); }}
+          className="px-2.5 text-[11px] text-amber-400 hover:text-amber-300 border border-slate-700 rounded-lg transition-colors whitespace-nowrap">
+          Generar
+        </button>
+        <button type="button" onClick={() => setShowPw(!showPw)} aria-label={showPw ? "Ocultar contraseña" : "Mostrar contraseña"}
+          className="px-2.5 text-[11px] text-slate-400 hover:text-slate-200 border border-slate-700 rounded-lg transition-colors">
+          {showPw ? "Ocultar" : "Ver"}
+        </button>
+      </div>
+      <p className="text-[10px] text-slate-500 -mt-1.5">El empleado deberá cambiarla en su primer inicio de sesión.</p>
 
       <div>
         <p className="text-[10px] text-slate-500 uppercase tracking-wider mb-1.5">Permisos de Acceso</p>

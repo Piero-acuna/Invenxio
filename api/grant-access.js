@@ -19,7 +19,7 @@
 // BODY: { companyId: uuid, dias: 1..365, motivo: string (3..200) }
 // ─────────────────────────────────────────────────────────────────────────────
 import { supabaseAdmin, verifyBearerToken } from "./_supabaseAdmin.js";
-import { checkRateLimit } from "./_rateLimit.js";
+import { rateLimited } from "./_rateLimit.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const MAX_DAYS = 365;
@@ -28,7 +28,7 @@ export function createHandler(overrides = {}) {
   const d = {
     getAdmin: supabaseAdmin,
     verify: verifyBearerToken,
-    limit: checkRateLimit,
+    limit: rateLimited,
     log: console,
     ...overrides,
   };
@@ -37,7 +37,7 @@ export function createHandler(overrides = {}) {
     if (req.method !== "POST") {
       return res.status(405).json({ ok: false, error: "Método no permitido." });
     }
-    if (d.limit(req, res, { maxHits: 10, windowMs: 60_000, keyPrefix: "grant-access" })) return;
+    if (await d.limit(req, res, { maxHits: 20, windowMs: 60_000, keyPrefix: "grant-access:ip", failOpen: false })) return;
 
     // 1. Identidad: sesión válida de Supabase ---------------------------------
     let caller;
@@ -48,6 +48,8 @@ export function createHandler(overrides = {}) {
     } catch (err) {
       return res.status(err?.status === 401 ? 401 : 500).json({ ok: false, error: "No autorizado." });
     }
+
+    if (await d.limit(req, res, { maxHits: 10, windowMs: 60_000, keyPrefix: "grant-access:user", identity: caller.id, failOpen: false })) return;
 
     // 2. Autorización: debe ser administrador de plataforma --------------------
     try {

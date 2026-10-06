@@ -30,7 +30,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { createHmac } from "crypto";
 import { supabaseAdmin } from "./_supabaseAdmin.js";
-import { checkRateLimit } from "./_rateLimit.js";
+import { rateLimited } from "./_rateLimit.js";
 import { applyPayment } from "./_billing.js";
 
 import { PLAN_DAYS } from "../src/config/pricing.js";
@@ -57,7 +57,9 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true });
   }
 
-  if (checkRateLimit(req, res, { maxHits: 60, windowMs: 60_000, keyPrefix: "mp-webhook" })) return;
+  // failOpen (por defecto): si el contador compartido falla NO se rechazan notificaciones de pago
+  // legítimas — Mercado Pago reintentaría, y el apply es idempotente de todas formas.
+  if (await rateLimited(req, res, { maxHits: 60, windowMs: 60_000, keyPrefix: "mp-webhook" })) return;
 
   try {
     verifyWebhookSignature(req);

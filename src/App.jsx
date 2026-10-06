@@ -5,11 +5,12 @@
 import { Box } from "lucide-react";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import Login          from "./components/Login";
+import ChangePasswordScreen from "./components/ChangePasswordScreen";
 import InventoryApp   from "./InventorySystem";
 import ErrorBoundary  from "./components/ErrorBoundary";
 
 function AppContent() {
-  const { currentUser, loading } = useAuth();
+  const { currentUser, loading, recoveryMode } = useAuth();
 
   if (loading) {
     return (
@@ -23,6 +24,10 @@ function AppContent() {
       </div>
     );
   }
+
+  // Contraseña temporal asignada por el Dueño, o sesión abierta desde el enlace de recuperación:
+  // no se entra a la app hasta elegir una contraseña propia.
+  if (currentUser && (recoveryMode || currentUser.mustChangePassword)) return <ChangePasswordScreen />;
 
   return currentUser ? <InventoryApp /> : <Login />;
 }

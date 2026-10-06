@@ -10,6 +10,7 @@ import {
 import { useAuth } from "../contexts/AuthContext";
 import { COUNTRIES } from "../config/countryConfig";
 import { logError } from "../utils/logger";
+import { validatePassword, PASSWORD_HINT } from "../utils/passwordPolicy";
 
 // ── Ícono Google SVG ──────────────────────────────────────────────────────────
 const GoogleIcon = () => (
@@ -83,7 +84,12 @@ export default function Login() {
     if (mode === "register") {
       if (!name)                              e.name     = "Tu nombre es requerido";
       if (!company)                           e.company  = "El nombre de la empresa es requerido";
-      if (password.length < 6)               e.password = "Mínimo 6 caracteres";
+      // Política única (la misma que aplica el servidor en create-employee). Solo en REGISTRO:
+      // quien ya tiene una contraseña corta sigue pudiendo iniciar sesión.
+      if (password) {
+        const pw = validatePassword(password, { email, name });
+        if (!pw.ok) e.password = pw.message;
+      }
       if (password !== confirmPass)          e.confirm  = "Las contraseñas no coinciden";
     }
     setErrors(e);
@@ -291,7 +297,8 @@ export default function Login() {
                     {showPass ? <EyeOff size={14} /> : <Eye size={14} />}
                   </button>
                 </div>
-                {errors.password && <p className="text-xs text-red-400 mt-1">{errors.password}</p>}
+                {/* el error de contraseña ya lo pinta <Field error=…>; antes salía duplicado */}
+                {mode === "register" && !errors.password && <p className="text-[11px] text-slate-500 mt-1">{PASSWORD_HINT}</p>}
               </Field>
             )}
 

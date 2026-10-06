@@ -147,18 +147,15 @@ export function printThermalReceipt({
   </div>
   ${isVenta ? `<div class="foot bold">¡Gracias por su compra!</div>` : ""}
 
-  <script>
-    window.onload = function () {
-      window.focus();
-      window.print();
-    };
-  </script>
 </body>
 </html>`;
 
   // Se imprime desde un <iframe> oculto en vez de window.open(): un popup
   // nuevo puede ser bloqueado por el navegador, mientras que un iframe
   // dentro de la misma página no cuenta como pop-up y no requiere permiso.
+  // SEGURIDAD (CSP): el HTML del recibo ya NO lleva un <script> en línea. Un iframe
+  // srcdoc hereda la Content-Security-Policy de la página (script-src 'self'), que
+  // bloquearía ese script. No hace falta: iframe.onload (abajo) llama a print().
   const iframe = document.createElement("iframe");
   iframe.style.position = "fixed";
   iframe.style.right = "0";

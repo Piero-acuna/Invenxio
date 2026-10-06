@@ -5,6 +5,10 @@
 // de campos y funciones en el value del Provider), así que InventorySystem.jsx,
 // App.jsx, etc. no necesitan cambios.
 //
+// SEGURIDAD: ya NO existe "unirse a una empresa" desde el cliente. Los
+// empleados solo se crean vía /api/create-employee (ver supabase/migrations/
+// 0026_close_open_join_company.sql).
+//
 // CAMBIO DE ARQUITECTURA IMPORTANTE — alta de empleados:
 // En Firebase, registerEmployee() podía crear la cuenta de Auth del empleado
 // directamente desde el navegador del Dueño (usando una "app secundaria" de
@@ -20,12 +24,19 @@ import { supabase } from "../lib/supabaseClient";
 import {
   createCompany,
   getUserProfile,
-  createUserProfile,
   getCompanyProfile,
 } from "../services/firestoreService";
 import { getCountryConfig, LEGACY_DEFAULT_CONFIG } from "../config/countryConfig";
 import { parseJsonResponse } from "../utils/errors";
 import { logError } from "../utils/logger";
+import { validatePassword, PASSWORD_HINT } from "../utils/passwordPolicy";
+
+// Marca "estoy en un flujo de recuperación de contraseña". Vive en sessionStorage para sobrevivir a un
+// refresco de la página mientras el usuario aún no eligió su nueva contraseña (solo es una bandera de
+// interfaz, no un secreto). try/catch: sessionStorage puede no estar disponible (modo privado, etc.).
+const RECOVERY_KEY = "invenxio.recovery";
+const readRecoveryFlag  = () => { try { return sessionStorage.getItem(RECOVERY_KEY) === "1"; } catch { return false; } };
+const writeRecoveryFlag = (on) => { try { on ? sessionStorage.setItem(RECOVERY_KEY, "1") : sessionStorage.removeItem(RECOVERY_KEY); } catch { /* sin storage */ } };
 
 const AuthContext = createContext(null);
 
@@ -37,6 +48,7 @@ export function AuthProvider({ children }) {
   const [companyCurrency, setCompanyCurrency] = useState(LEGACY_DEFAULT_CONFIG);
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState("");
+  const [recoveryMode, setRecoveryMode] = useState(readRecoveryFlag);
 
   function normalizeUser(sessionUser) {
     if (!sessionUser) return null;
@@ -51,7 +63,8 @@ export function AuthProvider({ children }) {
       // en el propio usuario de Supabase Auth, no en el navegador.
       pendingCompanyName: meta.pendingCompanyName || null,
       pendingCountry: meta.pendingCountry || null,
-      pendingJoinCompanyId: meta.pendingJoinCompanyId || null,
+      // El Dueño asignó una contraseña temporal (create-employee): hay que cambiarla al entrar.
+      mustChangePassword: meta.must_change_password === true,
       providerData: (sessionUser.identities || []).map((i) => ({ providerId: i.provider === "google" ? "google.com" : i.provider })),
       getIdToken: async () => (await supabase.auth.getSession()).data.session?.access_token,
     };
@@ -72,19 +85,9 @@ export function AuthProvider({ children }) {
     }
   }
 
-  /** Igual que arriba, pero para unirse como empleado a una empresa existente. */
-  async function safeCreateUserProfile(params) {
-    try {
-      await createUserProfile(params);
-    } catch (err) {
-      const msg = String(err?.message || "");
-      if (!/duplicate key|already exists|23505/i.test(msg)) throw err;
-    }
-  }
-
   /** Limpia los campos "pending*" de user_metadata — best-effort, si falla
    *  no es grave (en el peor caso se reintenta la próxima vez, y
-   *  safeCreateCompany/safeCreateUserProfile ya toleran ese reintento). */
+   *  safeCreateCompany ya tolera ese reintento). */
   async function clearPendingMetadata(fields) {
     const data = {};
     fields.forEach((f) => { data[f] = null; });
@@ -119,17 +122,6 @@ export function AuthProvider({ children }) {
             country: user.pendingCountry || "PE",
           });
           await clearPendingMetadata(["pendingCompanyName", "pendingCountry"]);
-          profile = await getUserProfile(user.uid);
-        } else if (user.pendingJoinCompanyId && attempt === 0) {
-          // Mismo caso, pero para joinCompany() (empleado auto-invitado).
-          await safeCreateUserProfile({
-            uid: user.uid,
-            name: user.displayName,
-            email: user.email,
-            companyId: user.pendingJoinCompanyId,
-            role: "empleado",
-          });
-          await clearPendingMetadata(["pendingJoinCompanyId"]);
           profile = await getUserProfile(user.uid);
         } else if (attempt < 4) {
           // Posible condición de carrera con register() todavía escribiendo
@@ -197,6 +189,9 @@ export function AuthProvider({ children }) {
     bootstrap();
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
+      // El enlace del correo "¿Olvidaste tu contraseña?" crea una sesión de recuperación: hay que pedir la
+      // contraseña nueva (antes la app NO tenía dónde hacerlo y la recuperación no recuperaba nada).
+      if (_event === "PASSWORD_RECOVERY") { setRecoveryMode(true); writeRecoveryFlag(true); }
       const user = normalizeUser(session?.user);
       setCurrentUser(user);
       if (user) {
@@ -243,6 +238,9 @@ export function AuthProvider({ children }) {
 
   async function register(email, password, name, companyNameInput, country = "PE") {
     setAuthError("");
+    // Se valida ANTES del try: friendlyError() convertiría este mensaje en el genérico "Ocurrió un error".
+    const pw = validatePassword(password, { email, name });
+    if (!pw.ok) { setAuthError(pw.message); throw new Error(pw.message); }
     try {
       // pendingCompanyName/pendingCountry quedan en user_metadata (server-side,
       // en Supabase Auth) para que, si la confirmación de correo está
@@ -301,28 +299,33 @@ export function AuthProvider({ children }) {
     return json.uid;
   }
 
-  async function joinCompany(email, password, name, targetCompanyId) {
-    setAuthError("");
-    try {
-      const { data, error } = await supabase.auth.signUp({
-        email, password,
-        options: { data: { name, pendingJoinCompanyId: targetCompanyId } },
-      });
-      if (error) throw error;
-      if (data.session) {
-        await createUserProfile({ uid: data.user.id, name, email, companyId: targetCompanyId, role: "empleado" });
-        await clearPendingMetadata(["pendingJoinCompanyId"]);
-      } else {
-        setAuthError("Te enviamos un correo de confirmación. Confírmalo y vuelve a iniciar sesión para unirte a la empresa.");
-      }
-    } catch (err) {
-      setAuthError(friendlyError(err));
-      throw err;
-    }
+  async function logout() {
+    setRecoveryMode(false);
+    writeRecoveryFlag(false);
+    await supabase.auth.signOut();
   }
 
-  async function logout() {
-    await supabase.auth.signOut();
+  /**
+   * Cambia la contraseña de la sesión actual (cambio obligatorio de empleados con contraseña temporal
+   * y recuperación de cuenta). Valida con la política única y, en la MISMA llamada, apaga la bandera
+   * must_change_password: no puede quedar "cambiada" la bandera sin haber cambiado la contraseña.
+   */
+  async function changePassword(newPassword) {
+    setAuthError("");
+    const check = validatePassword(newPassword, { email: currentUser?.email, name: userProfile?.name || currentUser?.displayName });
+    if (!check.ok) {
+      setAuthError(check.message);
+      throw new Error(check.message);
+    }
+    const { error } = await supabase.auth.updateUser({ password: newPassword, data: { must_change_password: false } });
+    if (error) {
+      const message = friendlyError(error);
+      setAuthError(message);
+      throw new Error(message);
+    }
+    setRecoveryMode(false);
+    writeRecoveryFlag(false);
+    setCurrentUser((u) => (u ? { ...u, mustChangePassword: false } : u));
   }
 
   async function resetPassword(email) {
@@ -341,7 +344,8 @@ export function AuthProvider({ children }) {
     const map = {
       "invalid_credentials": "Correo o contraseña incorrectos.",
       "user_already_exists": "Ese correo ya está registrado.",
-      "weak_password": "La contraseña debe tener al menos 6 caracteres.",
+      "weak_password": `La contraseña es demasiado débil. ${PASSWORD_HINT}`,
+      "same_password": "La nueva contraseña debe ser distinta de la actual.",
       "email_not_confirmed": "Confirma tu correo antes de iniciar sesión.",
       "over_request_rate_limit": "Demasiados intentos. Intenta más tarde.",
     };
@@ -356,8 +360,8 @@ export function AuthProvider({ children }) {
     <AuthContext.Provider
       value={{
         currentUser, userProfile, companyId, companyName, companyCurrency,
-        loading, authError, setAuthError,
-        login, loginWithGoogle, register, joinCompany, registerEmployee, logout, resetPassword,
+        loading, authError, setAuthError, recoveryMode,
+        login, loginWithGoogle, register, registerEmployee, logout, resetPassword, changePassword,
         setCompanyCurrency,
       }}
     >

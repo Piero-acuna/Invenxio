@@ -28,7 +28,7 @@
 //                                               usuario (no se escribe nada en la base acá).
 // ─────────────────────────────────────────────────────────────────────────────
 import { verifyBearerToken } from "./_supabaseAdmin.js";
-import { checkRateLimit } from "./_rateLimit.js";
+import { rateLimited } from "./_rateLimit.js";
 
 import { PLAN_AMOUNT_USD } from "../src/config/pricing.js";
 
@@ -37,12 +37,13 @@ export default async function handler(req, res) {
     return res.status(405).json({ ok: false, error: "Método no permitido" });
   }
 
-  if (checkRateLimit(req, res, { maxHits: 5, windowMs: 60_000, keyPrefix: "mp-preference" })) return;
+  if (await rateLimited(req, res, { maxHits: 20, windowMs: 60_000, keyPrefix: "mp-preference:ip" })) return;
 
   try {
     // 1. Verificar identidad, igual que en culqi-charge.js: nunca confiamos
     //    en companyId solo porque vino en el body.
     const caller = await verifyBearerToken(req);
+    if (await rateLimited(req, res, { maxHits: 5, windowMs: 60_000, keyPrefix: "mp-preference:user", identity: caller.id })) return;
     const { companyId, returnUrl } = req.body || {};
 
     if (!companyId) {
@@ -60,7 +61,10 @@ export default async function handler(req, res) {
     // raro si llegara algo mal formado.
     let backUrl;
     try {
-      backUrl = new URL(returnUrl).toString();
+      const parsed = new URL(returnUrl);
+      // Solo http(s): `new URL()` también acepta javascript:, data:, file:… (el comentario ya lo decía; el código no).
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new Error("esquema no permitido");
+      backUrl = parsed.toString();
     } catch {
       backUrl = `${req.headers.origin || ""}/`;
     }

@@ -204,3 +204,26 @@ test("método GET → 405", async () => {
   await createHandler(ctx.deps)(makeReq(undefined, "GET"), res);
   assert.equal(res.statusCode, 405);
 });
+
+test("rate limit: primero por IP (suave) y luego por USUARIO (estricto), ambos failOpen:false", async () => {
+  const calls = [];
+  const ctx = makeDeps();
+  ctx.deps.limit = async (req, res, o) => { calls.push(o); return false; };
+  await createHandler(ctx.deps)(makeReq(body()), makeRes());
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].keyPrefix, "culqi-charge:ip");
+  assert.equal(calls[1].keyPrefix, "culqi-charge:user");
+  assert.equal(calls[1].identity, CID, "el límite estricto se aplica al uid verificado, no a la IP");
+  assert.ok(calls[1].maxHits <= 5 && calls[0].maxHits > calls[1].maxHits);
+  assert.equal(calls[0].failOpen, false); assert.equal(calls[1].failOpen, false);
+});
+
+test("rate limit: si el limiter bloquea, no se cobra ni se registra nada", async () => {
+  const ctx = makeDeps();
+  ctx.deps.limit = async (req, res) => { res.status(429).json({ ok: false }); return true; };
+  const res = makeRes();
+  await createHandler(ctx.deps)(makeReq(body()), res);
+  assert.equal(res.statusCode, 429);
+  assert.equal(ctx.fetchFn.calls.length, 0);
+  assert.equal(ctx.admin.st.payments.size, 0);
+});

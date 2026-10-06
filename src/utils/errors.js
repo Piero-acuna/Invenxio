@@ -68,7 +68,8 @@ const POSTGRES_ERROR_MESSAGES = {
   //    registro principal — esta lista es solo un respaldo para no mostrar
   //    texto técnico en inglés en otros lados.
   "user_already_exists":      "Ese correo ya está registrado.",
-  "weak_password":            "La contraseña debe tener al menos 6 caracteres.",
+  "weak_password":            "La contraseña es demasiado débil. Usa al menos 10 caracteres y evita contraseñas comunes.",
+  "same_password":            "La nueva contraseña debe ser distinta de la actual.",
   "invalid_credentials":      "Correo o contraseña incorrectos.",
   "email_not_confirmed":      "Confirma tu correo antes de iniciar sesión.",
   "over_request_rate_limit":  "Demasiados intentos. Intenta más tarde.",

@@ -24,18 +24,21 @@
 // de firestore.rules ya advertía que podía pasar por condiciones de carrera.
 // ─────────────────────────────────────────────────────────────────────────────
 import { supabaseAdmin, verifyBearerToken } from "./_supabaseAdmin.js";
-import { checkRateLimit } from "./_rateLimit.js";
+import { rateLimited } from "./_rateLimit.js";
+import { validatePassword, PASSWORD_HINT } from "../src/utils/passwordPolicy.js";
 
 export default async function handler(req, res) {
   if (req.method !== "POST") {
     return res.status(405).json({ ok: false, error: "Método no permitido." });
   }
 
-  if (checkRateLimit(req, res, { maxHits: 10, windowMs: 60_000, keyPrefix: "create-employee" })) return;
+  if (await rateLimited(req, res, { maxHits: 20, windowMs: 60_000, keyPrefix: "create-employee:ip", failOpen: false })) return;
 
   try {
     const caller = await verifyBearerToken(req);
     const admin = supabaseAdmin();
+    // Por usuario: crear cuentas es una operación costosa y abusable; no se evade rotando de IP.
+    if (await rateLimited(req, res, { maxHits: 10, windowMs: 60_000, keyPrefix: "create-employee:user", identity: caller.id, failOpen: false })) return;
 
     const { email, password, name, permissions, companyId } = req.body || {};
     if (!email || !password || !name || !companyId) {
@@ -50,8 +53,11 @@ export default async function handler(req, res) {
     if (typeof email !== "string" || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return res.status(400).json({ ok: false, error: "El correo electrónico no es válido." });
     }
-    if (typeof password !== "string" || password.length < 6 || password.length > 72) {
-      return res.status(400).json({ ok: false, error: "La contraseña debe tener entre 6 y 72 caracteres." });
+    // Política única (src/utils/passwordPolicy.js): longitud mínima, no comunes, no derivadas del
+    // correo/nombre, máx. 72 bytes. Esta es la validación OBLIGATORIA: la del navegador es solo UX.
+    const pwCheck = typeof password === "string" ? validatePassword(password, { email, name }) : { ok: false, message: "La contraseña no es válida." };
+    if (!pwCheck.ok) {
+      return res.status(400).json({ ok: false, error: pwCheck.message });
     }
     if (typeof companyId !== "string" || companyId.length > 100) {
       return res.status(400).json({ ok: false, error: "El companyId no es válido." });
@@ -97,10 +103,21 @@ export default async function handler(req, res) {
       email,
       password,
       email_confirm: true, // no exigimos verificación de correo, como en Firebase
-      user_metadata: { name },
+      // El Dueño eligió/generó esta contraseña: el empleado debe cambiarla en su primer
+      // inicio de sesión (la app lo fuerza con ChangePasswordScreen).
+      user_metadata: { name, must_change_password: true },
     });
     if (createErr) {
-      return res.status(400).json({ ok: false, error: createErr.message || "No se pudo crear la cuenta." });
+      // Mensajes controlados: no se devuelve el texto interno del proveedor de Auth.
+      const code = createErr.code || "";
+      console.error("create-employee: createUser falló:", code, createErr.message);
+      if (code === "email_exists" || code === "user_already_exists" || /already (been )?registered/i.test(createErr.message || "")) {
+        return res.status(409).json({ ok: false, error: "Ese correo ya está registrado." });
+      }
+      if (code === "weak_password") {
+        return res.status(400).json({ ok: false, error: `La contraseña es demasiado débil. ${PASSWORD_HINT}` });
+      }
+      return res.status(400).json({ ok: false, error: "No se pudo crear la cuenta." });
     }
     const uid = created.user.id;
 

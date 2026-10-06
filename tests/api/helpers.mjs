@@ -100,7 +100,7 @@ export function makeDeps(o = {}) {
     deps: {
       getAdmin: () => admin,
       verify: o.verify ?? (async () => ({ id: CID, email: "dueno@empresa.pe" })),
-      limit: () => false,
+      limit: async () => false,
       fetchFn,
       sleep: async (ms) => { sleeps.push(ms); },
       log: { error: (...a) => logs.error.push(a), warn: (...a) => logs.warn.push(a) },

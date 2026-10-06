@@ -27,7 +27,7 @@
 // VARIABLES DE ENTORNO: CULQI_SECRET_KEY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY.
 // ─────────────────────────────────────────────────────────────────────────────
 import { supabaseAdmin, verifyBearerToken } from "./_supabaseAdmin.js";
-import { checkRateLimit } from "./_rateLimit.js";
+import { rateLimited } from "./_rateLimit.js";
 import { applyPayment } from "./_billing.js";
 import { PLAN_AMOUNT_CENTS, PLAN_DAYS } from "../src/config/pricing.js";
 
@@ -41,7 +41,7 @@ export function createHandler(overrides = {}) {
   const d = {
     getAdmin: supabaseAdmin,
     verify: verifyBearerToken,
-    limit: checkRateLimit,
+    limit: rateLimited,
     fetchFn: (...args) => fetch(...args),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     log: console,
@@ -100,7 +100,9 @@ export function createHandler(overrides = {}) {
     if (req.method !== "POST") {
       return res.status(405).json({ ok: false, error: "Método no permitido" });
     }
-    if (d.limit(req, res, { maxHits: 5, windowMs: 60_000, keyPrefix: "culqi-charge" })) return;
+    // Límite por IP (protege la verificación del token) y, abajo, por USUARIO (no se evade rotando IP).
+    // failOpen:false — es la ruta que mueve dinero: sin contador compartido, mejor 503 que sin límite.
+    if (await d.limit(req, res, { maxHits: 20, windowMs: 60_000, keyPrefix: "culqi-charge:ip", failOpen: false })) return;
 
     // 1. Identidad ------------------------------------------------------------
     let caller;
@@ -115,6 +117,8 @@ export function createHandler(overrides = {}) {
         error: status === 401 ? "Tu sesión expiró. Vuelve a iniciar sesión." : "Error interno. No se realizó ningún cobro.",
       });
     }
+
+    if (await d.limit(req, res, { maxHits: 5, windowMs: 60_000, keyPrefix: "culqi-charge:user", identity: caller.id, failOpen: false })) return;
 
     const { token, companyId } = req.body || {};
     if (typeof token !== "string" || !token.trim() || token.length > 200 || typeof companyId !== "string" || !UUID_RE.test(companyId)) {

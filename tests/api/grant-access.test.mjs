@@ -104,3 +104,15 @@ test("método GET → 405", async () => {
   const { res } = await run({ adminOpts: { isAdmin: true } }, undefined, "GET");
   assert.equal(res.statusCode, 405);
 });
+
+test("rate limit: por IP y por usuario verificado; si bloquea, no se concede", async () => {
+  const calls = [];
+  const ctx = makeDeps({ verify: async () => ({ id: ADMIN_ID }), adminOpts: { isAdmin: true } });
+  ctx.deps.limit = async (req, res, o) => { calls.push(o); if (o.identity) { res.status(429).json({ ok: false }); return true; } return false; };
+  const res = makeRes();
+  await createHandler(ctx.deps)(makeReq(good()), res);
+  assert.deepEqual(calls.map((c) => c.keyPrefix), ["grant-access:ip", "grant-access:user"]);
+  assert.equal(calls[1].identity, ADMIN_ID);
+  assert.equal(res.statusCode, 429);
+  assert.equal(ctx.admin.st.rpc.length, 0);
+});
