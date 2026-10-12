@@ -11,6 +11,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { COUNTRIES } from "../config/countryConfig";
 import { logError } from "../utils/logger";
 import { validatePassword, PASSWORD_HINT } from "../utils/passwordPolicy";
+import { LegalFooter } from "./legal/LegalLayout";
 
 // ── Ícono Google SVG ──────────────────────────────────────────────────────────
 const GoogleIcon = () => (
@@ -70,6 +71,7 @@ export default function Login() {
   const [googleLoad,  setGoogleLoad]  = useState(false);
   const [success,     setSuccess]     = useState("");
   const [errors,      setErrors]      = useState({});
+  const [acceptLegal, setAcceptLegal] = useState(false);
 
   const clear = () => { setErrors({}); setAuthError(""); setSuccess(""); };
   const switchMode = (m) => { setMode(m); clear(); };
@@ -91,6 +93,7 @@ export default function Login() {
         if (!pw.ok) e.password = pw.message;
       }
       if (password !== confirmPass)          e.confirm  = "Las contraseñas no coinciden";
+      if (!acceptLegal)                      e.legal    = "Debes aceptar los Términos y Condiciones y la Política de Privacidad";
     }
     setErrors(e);
     return Object.keys(e).length === 0;
@@ -314,6 +317,19 @@ export default function Login() {
                 {errors.confirm && <p className="text-xs text-red-400 mt-1">{errors.confirm}</p>}
               </Field>
             )}
+            {mode === "register" && (
+              <div>
+                <label className="flex items-start gap-2 text-xs text-slate-400 cursor-pointer">
+                  <input type="checkbox" checked={acceptLegal} onChange={e => setAcceptLegal(e.target.checked)} className="accent-amber-500 mt-0.5" />
+                  <span>
+                    Acepto los <a href="/terminos" target="_blank" rel="noopener" className="text-amber-400 underline">Términos y Condiciones</a>,
+                    la <a href="/cambios-y-devoluciones" target="_blank" rel="noopener" className="text-amber-400 underline">Política de Cambios y Devoluciones</a> y
+                    la <a href="/privacidad" target="_blank" rel="noopener" className="text-amber-400 underline">Política de Privacidad</a>.
+                  </span>
+                </label>
+                {errors.legal && <p className="text-xs text-red-400 mt-1">{errors.legal}</p>}
+              </div>
+            )}
           </div>
 
           {/* Olvidé contraseña */}
@@ -361,6 +377,7 @@ export default function Login() {
         <p className="text-center text-xs text-slate-700 mt-6">
           Cada empresa tiene su propio espacio aislado de datos
         </p>
+        <LegalFooter className="mt-4" />
       </div>
     </div>
   );

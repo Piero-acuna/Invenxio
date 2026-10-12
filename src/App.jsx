@@ -8,6 +8,7 @@ import Login          from "./components/Login";
 import ChangePasswordScreen from "./components/ChangePasswordScreen";
 import InventoryApp   from "./InventorySystem";
 import ErrorBoundary  from "./components/ErrorBoundary";
+import { getLegalElement } from "./components/legal";
 
 function AppContent() {
   const { currentUser, loading, recoveryMode } = useAuth();
@@ -33,6 +34,11 @@ function AppContent() {
 }
 
 export default function App() {
+  // Páginas legales públicas (términos, devoluciones, privacidad, libro de reclamaciones):
+  // se muestran sin sesión y sin cargar AuthProvider.
+  const legalPage = getLegalElement(window.location.pathname);
+  if (legalPage) return <ErrorBoundary>{legalPage}</ErrorBoundary>;
+
   // ErrorBoundary por FUERA de AuthProvider — así atrapa un crash en
   // cualquier parte del árbol, incluido el propio AuthProvider (no solo lo
   // que hay dentro de AppContent). Ver src/components/ErrorBoundary.jsx

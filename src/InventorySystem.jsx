@@ -11,6 +11,7 @@
 // hasta la refactorización; dividirlo hizo mucho más fácil navegar el
 // proyecto y reduce el riesgo de conflictos de merge entre módulos.
 // ─────────────────────────────────────────────────────────────────────────────
+import { LegalFooter } from "./components/legal/LegalLayout";
 import { useState, useEffect, useMemo, lazy, Suspense } from "react";
 import {
   AlertTriangle, Box, LogOut, Loader2, Warehouse,
@@ -504,6 +505,7 @@ export default function InventoryApp() {
           </>
         )}
       </div>
+      <LegalFooter className="py-5 px-4 border-t border-slate-800/60" />
     </div>
   );
 }
