@@ -9,6 +9,7 @@ import ChangePasswordScreen from "./components/ChangePasswordScreen";
 import InventoryApp   from "./InventorySystem";
 import ErrorBoundary  from "./components/ErrorBoundary";
 import { getLegalElement } from "./components/legal";
+import LegalModalProvider from "./components/legal/LegalModal";
 
 function AppContent() {
   const { currentUser, loading, recoveryMode } = useAuth();
@@ -46,9 +47,11 @@ export default function App() {
   // handlers/async — esos siguen necesitando su propio try/catch).
   return (
     <ErrorBoundary>
-      <AuthProvider>
-        <AppContent />
-      </AuthProvider>
+      <LegalModalProvider>
+        <AuthProvider>
+          <AppContent />
+        </AuthProvider>
+      </LegalModalProvider>
     </ErrorBoundary>
   );
 }

@@ -4,6 +4,8 @@ import { useState } from "react";
 import { Loader2, CheckCircle2, AlertCircle, Printer } from "lucide-react";
 import LegalLayout, { H2, P, ProviderData } from "./LegalLayout";
 import { LEGAL } from "../../config/legal";
+import LegalLink from "./LegalLink";
+import { useLegalModal } from "./legalModalContext";
 
 const INPUT = "w-full px-3 py-2.5 bg-slate-800 border border-slate-700 focus:border-amber-500 rounded-lg text-sm text-slate-200 placeholder-slate-600 focus:outline-none";
 const LABEL = "block text-xs font-medium text-slate-400 uppercase tracking-wider mb-1.5";
@@ -22,6 +24,7 @@ const Field = ({ label, children, hint }) => (
 const fmt = (iso, opts) => new Intl.DateTimeFormat("es-PE", { timeZone: "America/Lima", ...opts }).format(new Date(iso));
 
 export default function ComplaintsBookPage() {
+  const { inModal, close } = useLegalModal();
   const [f, setF] = useState(EMPTY);
   const [status, setStatus] = useState("idle"); // idle | sending | done
   const [error, setError] = useState("");
@@ -42,7 +45,7 @@ export default function ComplaintsBookPage() {
       try { data = await res.json(); } catch { /* respuesta sin JSON */ }
       if (!res.ok || !data.ok) throw new Error(data.error || "No se pudo registrar la hoja. Inténtalo de nuevo.");
       setSnapshot(f); setResult(data); setStatus("done");
-      window.scrollTo({ top: 0 });
+      if (!inModal) window.scrollTo({ top: 0 });
     } catch (err) {
       setError(err.message || "No se pudo registrar la hoja. Inténtalo de nuevo.");
       setStatus("idle");
@@ -86,7 +89,9 @@ export default function ComplaintsBookPage() {
           <button onClick={() => window.print()} className="flex items-center gap-2 px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-900 font-bold text-sm rounded-lg">
             <Printer size={15} /> Imprimir / guardar como PDF
           </button>
-          <a href="/" className="px-4 py-2.5 border border-slate-700 text-slate-300 hover:text-white text-sm rounded-lg">Volver al inicio</a>
+          {inModal
+            ? <button onClick={close} className="px-4 py-2.5 border border-slate-700 text-slate-300 hover:text-white text-sm rounded-lg">Cerrar</button>
+            : <a href="/" className="px-4 py-2.5 border border-slate-700 text-slate-300 hover:text-white text-sm rounded-lg">Volver al inicio</a>}
         </div>
       </LegalLayout>
     );
@@ -175,7 +180,7 @@ export default function ComplaintsBookPage() {
 
         <label className="flex items-start gap-2 text-sm text-slate-300">
           <input type="checkbox" checked={f.acceptsTerms} onChange={set("acceptsTerms")} required className="accent-amber-500 mt-1" />
-          <span>Declaro que la información consignada es veraz y acepto que se trate mis datos para atender esta hoja, conforme a la <a href="/privacidad" className="text-amber-400 underline">Política de Privacidad</a>.</span>
+          <span>Declaro que la información consignada es veraz y acepto que se trate mis datos para atender esta hoja, conforme a la <LegalLink href="/privacidad" className="text-amber-400 underline">Política de Privacidad</LegalLink>.</span>
         </label>
 
         {error && <div className="flex items-start gap-2 text-sm text-red-400"><AlertCircle size={15} className="flex-shrink-0 mt-0.5" />{error}</div>}

@@ -12,6 +12,7 @@ import { COUNTRIES } from "../config/countryConfig";
 import { logError } from "../utils/logger";
 import { validatePassword, PASSWORD_HINT } from "../utils/passwordPolicy";
 import { LegalFooter } from "./legal/LegalLayout";
+import LegalLink from "./legal/LegalLink";
 
 // ── Ícono Google SVG ──────────────────────────────────────────────────────────
 const GoogleIcon = () => (
@@ -322,9 +323,9 @@ export default function Login() {
                 <label className="flex items-start gap-2 text-xs text-slate-400 cursor-pointer">
                   <input type="checkbox" checked={acceptLegal} onChange={e => setAcceptLegal(e.target.checked)} className="accent-amber-500 mt-0.5" />
                   <span>
-                    Acepto los <a href="/terminos" target="_blank" rel="noopener" className="text-amber-400 underline">Términos y Condiciones</a>,
-                    la <a href="/cambios-y-devoluciones" target="_blank" rel="noopener" className="text-amber-400 underline">Política de Cambios y Devoluciones</a> y
-                    la <a href="/privacidad" target="_blank" rel="noopener" className="text-amber-400 underline">Política de Privacidad</a>.
+                    Acepto los <LegalLink href="/terminos" className="text-amber-400 underline">Términos y Condiciones</LegalLink>,
+                    la <LegalLink href="/cambios-y-devoluciones" className="text-amber-400 underline">Política de Cambios y Devoluciones</LegalLink> y
+                    la <LegalLink href="/privacidad" className="text-amber-400 underline">Política de Privacidad</LegalLink>.
                   </span>
                 </label>
                 {errors.legal && <p className="text-xs text-red-400 mt-1">{errors.legal}</p>}

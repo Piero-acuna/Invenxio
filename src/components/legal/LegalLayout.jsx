@@ -6,12 +6,14 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { Layers, ArrowLeft, AlertTriangle } from "lucide-react";
 import { LEGAL, LEGAL_LINKS, legalPending } from "../../config/legal";
+import LegalLink from "./LegalLink";
+import { useLegalModal } from "./legalModalContext";
 
 export const H2 = ({ children }) => <h2 className="text-lg font-bold text-white mt-8 mb-2">{children}</h2>;
 export const P  = ({ children }) => <p className="text-sm text-slate-300 leading-relaxed mb-3">{children}</p>;
 export const UL = ({ children }) => <ul className="list-disc pl-5 space-y-1.5 text-sm text-slate-300 leading-relaxed mb-3">{children}</ul>;
 export const A  = ({ href, children }) => (
-  <a href={href} className="text-amber-400 hover:text-amber-300 underline underline-offset-2">{children}</a>
+  <LegalLink href={href} className="text-amber-400 hover:text-amber-300 underline underline-offset-2">{children}</LegalLink>
 );
 
 /** Datos del proveedor, reutilizados en varias páginas. */
@@ -33,13 +35,13 @@ export function LegalFooter({ className = "" }) {
     <footer className={`text-center text-xs text-slate-500 ${className}`}>
       <nav aria-label="Información legal" className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5">
         {LEGAL_LINKS.map((l) => (
-          <a key={l.path} href={l.path}
+          <LegalLink key={l.path} href={l.path}
              className={l.path === "/libro-de-reclamaciones"
                ? "inline-flex items-center gap-1.5 font-semibold text-slate-300 hover:text-amber-400"
                : "hover:text-amber-400"}>
             {l.path === "/libro-de-reclamaciones" && <BookIcon />}
             {l.label}
-          </a>
+          </LegalLink>
         ))}
       </nav>
       <p className="mt-2 text-slate-600">© {new Date().getFullYear()} {LEGAL.brand}</p>
@@ -57,6 +59,24 @@ function BookIcon() {
 }
 
 export default function LegalLayout({ title, updated = true, children }) {
+  const { inModal } = useLegalModal();
+  const banner = legalPending() && (
+    <div className="flex items-start gap-2 bg-red-500/10 border border-red-500/40 text-red-300 text-xs rounded-lg p-3 mb-6 print:hidden">
+      <AlertTriangle size={14} className="flex-shrink-0 mt-0.5" />
+      <span>Faltan datos del proveedor (razón social, RUC, domicilio, correo…). Complétalos en <code>src/config/legal.js</code> antes de publicar. Este aviso desaparece solo al completarlos.</span>
+    </div>
+  );
+  // Dentro de la ventana emergente: solo el contenido (sin cabecera ni pie de página completa).
+  if (inModal) {
+    return (
+      <div className="px-5 sm:px-8 py-8" style={{ fontFamily: "'IBM Plex Sans','DM Sans',system-ui,sans-serif" }}>
+        {banner}
+        <h1 className="text-2xl font-extrabold text-white pr-10">{title}</h1>
+        {updated && <p className="text-xs text-slate-500 mt-1 mb-6">Última actualización: {LEGAL.updatedAt}</p>}
+        {children}
+      </div>
+    );
+  }
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100" style={{ fontFamily: "'IBM Plex Sans','DM Sans',system-ui,sans-serif" }}>
       <header className="border-b border-slate-800 print:hidden">
@@ -70,12 +90,7 @@ export default function LegalLayout({ title, updated = true, children }) {
       </header>
 
       <main className="max-w-3xl mx-auto px-4 py-8">
-        {legalPending() && (
-          <div className="flex items-start gap-2 bg-red-500/10 border border-red-500/40 text-red-300 text-xs rounded-lg p-3 mb-6 print:hidden">
-            <AlertTriangle size={14} className="flex-shrink-0 mt-0.5" />
-            <span>Faltan datos del proveedor (razón social, RUC, domicilio, correo…). Complétalos en <code>src/config/legal.js</code> antes de publicar. Este aviso desaparece solo al completarlos.</span>
-          </div>
-        )}
+        {banner}
         <h1 className="text-2xl sm:text-3xl font-extrabold text-white">{title}</h1>
         {updated && <p className="text-xs text-slate-500 mt-1 mb-6">Última actualización: {LEGAL.updatedAt}</p>}
         {children}
