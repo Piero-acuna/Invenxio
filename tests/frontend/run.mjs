@@ -33,7 +33,8 @@ for (const file of tests) {
   await build({
     entryPoints: [path.join(here, file)], outfile, bundle: true, platform: "node", format: "esm",
     jsx: "automatic", loader: { ".js": "jsx" }, external: ["jsdom"], plugins: [alias], logLevel: "error",
-    define: { "import.meta.env": "{}" },
+    // Los *.prod.test.jsx se compilan como PRODUCCIÓN (import.meta.env.PROD=true) para probar el cableado real de la telemetría.
+    define: { "import.meta.env": file.includes(".prod.") ? '{"PROD":true,"VITE_APP_RELEASE":"abc123def456"}' : "{}" },
     banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
   });
   console.log(`\n▶ ${file}`);

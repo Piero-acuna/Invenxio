@@ -4,6 +4,7 @@ import { startServer } from "./server.mjs";
 import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import os from "node:os";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 const DIST = process.env.DIST || path.join(ROOT, "dist");
@@ -19,13 +20,26 @@ const jwt = () => `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: "u-emp", ro
 const userObj = (flag) => ({ id: "u-emp", aud: "authenticated", role: "authenticated", email: "pedro.rios@tienda.pe", app_metadata: { provider: "email" }, user_metadata: { name: "Pedro Ríos", ...(flag === undefined ? {} : { must_change_password: flag }) }, identities: [{ provider: "email" }], created_at: "2026-01-01T00:00:00Z" });
 const sessionJson = (flag) => JSON.stringify({ access_token: jwt(), refresh_token: "r", token_type: "bearer", expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: userObj(flag) });
 
-const srv = await startServer({ port: PORT, vercelJson: process.env.VERCEL_JSON || path.join(ROOT, "vercel.json"), publicDir: DIST });
+// Directorio público = tu build + un script de apoyo del MISMO origen. Los errores lanzados desde page.evaluate() llegan
+// al navegador como "Script error." (sin detalle) y la telemetría los ignora a propósito; para simular un error genuino
+// de la aplicación hay que lanzarlo desde un script de la propia página.
+const PUBLIC = fs.mkdtempSync(path.join(os.tmpdir(), "invenxio-e2e-"));
+fs.cpSync(DIST, PUBLIC, { recursive: true });
+fs.writeFileSync(path.join(PUBLIC, "__probe.js"), `
+window.__throwNow = () => setTimeout(() => { throw new Error("boom de pedro@tienda.pe con Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.firma"); }, 0);
+window.__rejectNow = () => { Promise.reject(new Error("promesa sin catch")); };
+window.__rejectExpectedNow = () => { const e = new Error("credenciales"); e.name = "AuthApiError"; e.status = 400; Promise.reject(e); };
+window.__cross = () => setTimeout(() => { throw new Error("x"); }, 0);
+`);
+const apiPosts = [];
+const errPosts = () => apiPosts.filter((x) => x.path === "/api/client-error" && x.method === "POST").map((x) => ({ ...JSON.parse(x.body || "{}"), __auth: x.headers.authorization }));
+const srv = await startServer({ onApi: (x) => apiPosts.push(x), port: PORT, vercelJson: process.env.VERCEL_JSON || path.join(ROOT, "vercel.json"), publicDir: PUBLIC });
 const browser = await puppeteer.launch({ executablePath: await chromium.executablePath(), headless: "shell", args: ["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--ignore-certificate-errors"] });
 
 async function newPage({ session, onUserPut } = {}) {
   const ctx = await browser.createBrowserContext();
   const page = await ctx.newPage();
-  page.viol = []; page.reqs = []; page.puts = []; page.signups = []; page.tokens = [];
+  page.viol = []; page.reqs = []; page.puts = []; page.signups = []; page.tokens = []; page.tokenStatus = 400;
   page.on("console", (m) => { const t = m.text(); if (/Content Security Policy|Refused to|violates the following/i.test(t)) page.viol.push(t.slice(0, 200)); });
   if (session !== undefined) await page.evaluateOnNewDocument((k, v) => { if (!sessionStorage.getItem("__seeded")) { localStorage.setItem(k, v); sessionStorage.setItem("__seeded", "1"); } }, STORAGE_KEY, session);
   await page.setRequestInterception(true);
@@ -38,7 +52,7 @@ async function newPage({ session, onUserPut } = {}) {
     if (u.pathname === "/auth/v1/user" && r.method() === "PUT") { const b = JSON.parse(r.postData() || "{}"); page.puts.push(b); return json(200, userObj(b.data?.must_change_password)); }
     if (u.pathname === "/auth/v1/user") return json(200, userObj(true));
     if (u.pathname === "/auth/v1/signup") { page.signups.push(r.postData()); return json(200, { user: userObj() }); }
-    if (u.pathname === "/auth/v1/token") { page.tokens.push(r.postData()); return json(400, { error: "invalid_grant", error_description: "Invalid login credentials", error_code: "invalid_credentials" }); }
+    if (u.pathname === "/auth/v1/token") { page.tokens.push(r.postData()); return page.tokenStatus >= 500 ? json(page.tokenStatus, { msg: "upstream error", error_code: "unexpected_failure" }) : json(400, { error: "invalid_grant", error_description: "Invalid login credentials", error_code: "invalid_credentials" }); }
     if (u.pathname.startsWith("/rest/v1/")) {
       const table = u.pathname.split("/").pop(); const wantObj = /pgrst\.object/.test(r.headers()["accept"] || "");
       const rows = table === "users" ? [{ id: "u-emp", company_id: "c1", name: "Pedro Ríos", email: "pedro.rios@tienda.pe", role: "empleado", active: true, permissions: { ver_inventario: true } }]
@@ -103,6 +117,7 @@ console.log("\n══ E3 · Recuperación de contraseña (enlace del correo) ═
 
 console.log("\n══ E4 · Registro e inicio de sesión (sin sesión) ══");
 {
+  apiPosts.length = 0;
   const page = await newPage({});
   await page.goto(`${BASE}/`, { waitUntil: "networkidle2" }); await sleep(1000);
   const clickText = (t) => page.evaluate((t) => { const b = [...document.querySelectorAll("button")].find((x) => x.textContent.trim() === t); b?.click(); return !!b; }, t);
@@ -121,7 +136,38 @@ console.log("\n══ E4 · Registro e inicio de sesión (sin sesión) ══");
   await typeInto("correo@empresa.com", "viejo@tienda.pe"); await typeInto("••••••••", "123456", 0);
   await clickText("Iniciar Sesión"); await sleep(800);
   check("LOGIN con contraseña corta existente: la política NO lo bloquea (se envía al servidor)", page.tokens.length === 1);
+  await sleep(500);
+  check("…y la contraseña incorrecta (error ESPERADO) NO se informa como fallo de la app", errPosts().length === 0, JSON.stringify(errPosts().map((p) => p.message)));
+  page.tokenStatus = 503; await clickText("Iniciar Sesión"); await sleep(1000);
+  check("…pero un 503 del servidor de autenticación SÍ se informa (error real, con la etiqueta del contexto)", errPosts().length === 1 && /iniciar sesión/i.test(errPosts()[0].label || ""), JSON.stringify(errPosts().map((p) => p.label)));
   check("0 violaciones de CSP", page.viol.length === 0, JSON.stringify(page.viol));
+  await page.close();
+}
+
+console.log("\n══ E5 · Observabilidad: errores del navegador → /api/client-error (app real, CSP real) ══");
+{
+  apiPosts.length = 0;
+  const page = await newPage({});
+  await page.goto(`${BASE}/?utm=secreto#frag=otro-secreto`, { waitUntil: "networkidle2" }); await sleep(1200);
+  await page.evaluate(() => new Promise((res) => { const sc = document.createElement("script"); sc.src = "/__probe.js"; sc.onload = res; document.head.appendChild(sc); }));
+  check("al cargar, la app no informa ningún error", errPosts().length === 0);
+  // (a) lo que llega como "Script error." (lanzado desde el protocolo de depuración) se ignora a propósito
+  await page.evaluate(() => { setTimeout(() => { throw new Error("desde devtools"); }, 0); }); await sleep(500);
+  check("un \"Script error.\" sin detalle (origen cruzado) NO se informa — ruido filtrado", errPosts().length === 0);
+  const boom = () => page.evaluate(() => window.__throwNow());
+  await boom(); await sleep(700);
+  check("una excepción no atrapada se informa UNA vez", errPosts().length === 1, String(errPosts().length));
+  const p = errPosts()[0] || {};
+  check("…sanitizada: sin correo ni JWT en mensaje/stack", !/pedro@|eyJhbGci/.test(JSON.stringify(p)) && /\[email\]/.test(p.message || ""), (p.message || "").slice(0, 90));
+  check("…con la ruta SIN query ni hash", p.path === "/" && !/secreto/.test(JSON.stringify(p)), String(p.path));
+  check("…con etiqueta, nivel y versión del despliegue", p.label === "window.onerror" && p.level === "error" && p.release === "abcdef123456", JSON.stringify({ l: p.label, v: p.level, r: p.release }));
+  await boom(); await sleep(500);
+  check("el MISMO error repetido al instante NO se vuelve a enviar (dedupe)", errPosts().length === 1);
+  await page.evaluate(() => window.__rejectNow()); await sleep(600);
+  check("una promesa rechazada sin catch se informa", errPosts().length === 2 && errPosts()[1].label === "unhandledrejection");
+  await page.evaluate(() => window.__rejectExpectedNow()); await sleep(600);
+  check("un error ESPERADO (AuthApiError 400) NO se informa", errPosts().length === 2);
+  check("0 violaciones de CSP (el POST a /api/client-error está permitido por connect-src 'self')", page.viol.length === 0, JSON.stringify(page.viol));
   await page.close();
 }
 

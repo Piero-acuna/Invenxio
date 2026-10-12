@@ -1,0 +1,22 @@
+# Actualizaciones semanales de dependencias. Agrupa parches/menores en UN solo PR para no inundar.
+# LÍMITE: Dependabot no vigila xlsx (se instala desde un tarball de cdn.sheetjs.com): revísala a mano.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Tailwind 3 → 4 es una migración mayor que cambia estilos por defecto de toda la interfaz:
+      # se hará aparte, con revisión visual, no con un PR automático.
+      - dependency-name: tailwindcss
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly

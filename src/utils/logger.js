@@ -21,6 +21,8 @@
 // que hay que tocar (ej. agregar `Sentry.captureException(err)` dentro de
 // logError, incluso en producción).
 // ─────────────────────────────────────────────────────────────────────────────
+import { reportClientError } from "./telemetry";
+
 const isDev = Boolean(import.meta.env?.DEV);
 
 /**
@@ -33,7 +35,10 @@ const isDev = Boolean(import.meta.env?.DEV);
  */
 export function logError(context, err) {
   if (isDev) console.error(context, err);
-  // En producción, silencio — ver el comentario de arriba del archivo.
+  // En producción no se imprime nada en la consola del usuario, pero SÍ se informa al servidor
+  // (src/utils/telemetry.js → /api/client-error → app_errors). Los errores esperados del usuario o
+  // del negocio (credenciales, P0001, permisos de cámara…) se filtran allí. Nunca lanza.
+  reportClientError(err ?? context, { level: "error", context: String(context) });
 }
 
 /** Igual que logError, pero para console.warn (casos recuperables / degradación). */

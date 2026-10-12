@@ -227,3 +227,140 @@ test("rate limit: si el limiter bloquea, no se cobra ni se registra nada", async
   assert.equal(ctx.fetchFn.calls.length, 0);
   assert.equal(ctx.admin.st.payments.size, 0);
 });
+
+// ═════════════ Hallazgo #4 · evidencia de país (arbitraje de precio) ═════════════
+const srcOf = (issuer, ip) => ({ iin: { issuer: { country_code: issuer } }, client: { ip_country_code: ip } });
+const chargeWith = (source) => ({ status: 201, json: { id: "chr_test_1", amount: 6299, currency_code: "PEN", ...(source === undefined ? {} : { source }) } });
+const ledger = (admin) => [...admin.st.payments.values()][0];
+async function withMode(mode, fn) { const prev = process.env.COUNTRY_CHECK_MODE; if (mode === undefined) delete process.env.COUNTRY_CHECK_MODE; else process.env.COUNTRY_CHECK_MODE = mode; try { return await fn(); } finally { if (prev === undefined) delete process.env.COUNTRY_CHECK_MODE; else process.env.COUNTRY_CHECK_MODE = prev; } }
+
+test("país: tarjeta y conexión de MX → se REEMBOLSA, 403 con explicación, no se activa y queda la evidencia", async () => {
+  const { res, admin, fetchFn, alerts } = await run({ fetchOpts: { charge: chargeWith(srcOf("MX", "MX")) } });
+  assert.equal(res.statusCode, 403);
+  assert.equal(res.body.refunded, true);
+  assert.match(res.body.error, /Mercado Pago/);
+  assert.ok(fetchFn.calls.some((c) => c.url.endsWith("/refunds") && c.body.charge_id === "chr_test_1"));
+  assert.equal(admin.st.rpc.length, 0, "no se activó la suscripción");
+  assert.equal(ledger(admin).status, "refunded");
+  assert.equal(ledger(admin).country_check, "mismatch");
+  assert.equal(ledger(admin).issuer_country, "MX"); assert.equal(ledger(admin).ip_country, "MX");
+  assert.ok(alerts.some((a) => a.event === "culqi.country_mismatch"));
+});
+
+test("país: una sola señal de Perú basta (peruano con tarjeta extranjera, o de viaje) → activa", async () => {
+  for (const [issuer, ip] of [["MX", "PE"], ["PE", "US"], ["PE", "PE"], ["PE", undefined], [undefined, "PE"]]) {
+    const { res, admin, fetchFn } = await run({ fetchOpts: { charge: chargeWith(srcOf(issuer, ip)) } });
+    assert.equal(res.statusCode, 200, `${issuer}/${ip}`);
+    assert.equal(ledger(admin).country_check, "pass");
+    assert.equal(fetchFn.calls.some((c) => c.url.endsWith("/refunds")), false);
+  }
+});
+
+test("país: solo hay señal de fuera de Perú (la otra falta) → también se bloquea", async () => {
+  const { res } = await run({ fetchOpts: { charge: chargeWith(srcOf("US", undefined)) } });
+  assert.equal(res.statusCode, 403);
+});
+
+test("país: sin ninguna señal (token de Yape, esquema distinto) → 'unknown': se permite y queda registrado", async () => {
+  for (const source of [undefined, {}, { iin: null, client: null }, { iin: { issuer: { country_code: null } } }, { iin: { issuer: { country_code: "no-es-iso" } } }]) {
+    const { res, admin } = await run({ fetchOpts: { charge: chargeWith(source) } });
+    assert.equal(res.statusCode, 200);
+    assert.equal(ledger(admin).country_check, "unknown");
+  }
+});
+
+test("país: códigos en minúscula o con espacios se normalizan", async () => {
+  const { res, admin } = await run({ fetchOpts: { charge: chargeWith(srcOf(" pe ", "mx")) } });
+  assert.equal(res.statusCode, 200); assert.equal(ledger(admin).issuer_country, "PE");
+});
+
+test("país: COUNTRY_CHECK_MODE=monitor registra y avisa pero NO bloquea", async () => {
+  await withMode("monitor", async () => {
+    const { res, admin, alerts, fetchFn } = await run({ fetchOpts: { charge: chargeWith(srcOf("MX", "MX")) } });
+    assert.equal(res.statusCode, 200); assert.equal(ledger(admin).country_check, "monitor");
+    assert.ok(alerts.some((a) => a.event === "culqi.country_mismatch" && a.fields.verdict === "monitor"));
+    assert.equal(fetchFn.calls.some((c) => c.url.endsWith("/refunds")), false);
+  });
+});
+
+test("país: COUNTRY_CHECK_MODE=off no comprueba nada", async () => {
+  await withMode("off", async () => {
+    const { res, admin } = await run({ fetchOpts: { charge: chargeWith(srcOf("MX", "MX")) } });
+    assert.equal(res.statusCode, 200); assert.equal(ledger(admin).country_check, "skipped");
+  });
+});
+
+test("país: por defecto es 'enforce' aunque la variable tenga basura", async () => {
+  await withMode("loquesea", async () => {
+    const { res } = await run({ fetchOpts: { charge: chargeWith(srcOf("MX", "MX")) } });
+    assert.equal(res.statusCode, 403);
+  });
+});
+
+test("país: bloqueo + el reembolso FALLA → 'refund_failed', referencia al cliente y alerta crítica con el motivo", async () => {
+  const { res, admin, alerts } = await run({ fetchOpts: { charge: chargeWith(srcOf("MX", "MX")), refund: { status: 500, json: {} } } });
+  assert.equal(res.statusCode, 500); assert.equal(res.body.charged, true);
+  assert.match(res.body.error, new RegExp(res.body.reference));
+  assert.equal(ledger(admin).status, "refund_failed");
+  const a = alerts.find((x) => x.event === "culqi.refund_failed");
+  assert.ok(a); assert.equal(a.fields.reason, "country_mismatch"); assert.equal(a.fields.chargeId, "chr_test_1");
+});
+
+test("tope: 3 intentos bloqueados en 24 h → 403 ANTES de cobrar (no se cobra ni se registra nada)", async () => {
+  const ctx = makeDeps();
+  for (let i = 0; i < 3; i++) ctx.admin.st.payments.set(`old${i}`, { id: `old${i}`, company_id: CID, country_check: "mismatch", created_at: new Date(Date.now() - 3600e3).toISOString() });
+  const res = makeRes(); await createHandler(ctx.deps)(makeReq(body()), res);
+  assert.equal(res.statusCode, 403); assert.match(res.body.error, /Mercado Pago/);
+  assert.equal(ctx.fetchFn.calls.length, 0);
+  assert.equal(ctx.admin.st.payments.size, 3, "no se creó un 4.º pago");
+});
+
+test("tope: con 2 intentos todavía se permite; los de hace más de 24 h no cuentan; los de otra empresa tampoco", async () => {
+  const ctx = makeDeps();
+  const mk = (id, company, ageH) => ctx.admin.st.payments.set(id, { id, company_id: company, country_check: "mismatch", created_at: new Date(Date.now() - ageH * 3600e3).toISOString() });
+  mk("a", CID, 1); mk("b", CID, 2); mk("c", CID, 30); mk("d", CID, 48); mk("e", OTHER, 1);
+  const res = makeRes(); await createHandler(ctx.deps)(makeReq(body()), res);
+  assert.equal(res.statusCode, 200);
+});
+
+test("tope: si la consulta del tope falla, NO se frena el pago (se registra el aviso)", async () => {
+  const { res, logs } = await run({ adminOpts: { capError: { message: "db" } } });
+  assert.equal(res.statusCode, 200);
+  assert.ok(logs.warn.some((a) => /tope de intentos/.test(a[0])));
+});
+
+// ═════════════ Hallazgo #5 · alertas en los fallos de pago ═════════════
+test("alertas: un cobro normal NO alerta a nadie", async () => {
+  const { alerts } = await run();
+  assert.deepEqual(alerts, []);
+});
+
+test("alertas: resultado desconocido (timeout/red, 5xx de Culqi, cobro sin id) → 'culqi.outcome_unknown'", async () => {
+  for (const fetchOpts of [{ charge: { throws: "aborted" } }, { charge: { status: 503, json: {} } }, { charge: { status: 201, json: { amount: 6299 } } }]) {
+    const { alerts } = await run({ fetchOpts });
+    assert.ok(alerts.some((a) => a.event === "culqi.outcome_unknown" && a.fields.companyId === CID), JSON.stringify(fetchOpts));
+  }
+});
+
+test("alertas: activación fallida pero reembolsada → 'culqi.activation_failed_refunded'", async () => {
+  const { alerts } = await run({ adminOpts: { apply: () => ({ error: { code: "08006", message: "down" } }) } });
+  assert.ok(alerts.some((a) => a.event === "culqi.activation_failed_refunded" && a.fields.chargeId === "chr_test_1"));
+});
+
+test("alertas: activación fallida Y reembolso fallido → 'culqi.refund_failed' (lo más grave)", async () => {
+  const { alerts } = await run({ adminOpts: { apply: () => ({ error: { code: "08006", message: "down" } }) }, fetchOpts: { refund: { status: 500, json: {} } } });
+  const a = alerts.find((x) => x.event === "culqi.refund_failed");
+  assert.ok(a); assert.equal(a.fields.reason, "activation_failed");
+});
+
+test("alertas: una alerta que LANZA no rompe la respuesta al cliente (sigue siendo la respuesta correcta)", async () => {
+  for (const fetchOpts of [{ charge: { throws: "aborted" } }, { charge: chargeWith(srcOf("MX", "MX")), refund: { status: 500, json: {} } }]) {
+    const ctx = makeDeps({ fetchOpts });
+    ctx.deps.alert = async () => { throw new Error("webhook caído"); };
+    const res = makeRes();
+    await createHandler(ctx.deps)(makeReq(body()), res);                 // si la alerta propagara, esta línea lanzaría
+    assert.ok([500, 502].includes(res.statusCode), `código ${res.statusCode}`);
+    assert.ok(res.body.reference, "el cliente recibe su referencia aunque la alerta falle");
+    assert.ok(ctx.logs.warn.some((a) => /no se pudo enviar la alerta/.test(a[0])));
+  }
+});

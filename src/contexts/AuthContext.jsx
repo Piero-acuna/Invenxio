@@ -30,6 +30,7 @@ import { getCountryConfig, LEGACY_DEFAULT_CONFIG } from "../config/countryConfig
 import { parseJsonResponse } from "../utils/errors";
 import { logError } from "../utils/logger";
 import { validatePassword, PASSWORD_HINT } from "../utils/passwordPolicy";
+import { setTelemetryToken } from "../utils/telemetry";
 
 // Marca "estoy en un flujo de recuperación de contraseña". Vive en sessionStorage para sobrevivir a un
 // refresco de la página mientras el usuario aún no eligió su nueva contraseña (solo es una bandera de
@@ -181,6 +182,7 @@ export function AuthProvider({ children }) {
 
     async function bootstrap() {
       const { data: { session } } = await supabase.auth.getSession();
+      setTelemetryToken(session?.access_token);          // para asociar los errores al usuario (el servidor lo verifica)
       const user = normalizeUser(session?.user);
       setCurrentUser(user);
       if (user) await loadProfile(user);
@@ -189,6 +191,7 @@ export function AuthProvider({ children }) {
     bootstrap();
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
+      setTelemetryToken(session?.access_token);
       // El enlace del correo "¿Olvidaste tu contraseña?" crea una sesión de recuperación: hay que pedir la
       // contraseña nueva (antes la app NO tenía dónde hacerlo y la recuperación no recuperaba nada).
       if (_event === "PASSWORD_RECOVERY") { setRecoveryMode(true); writeRecoveryFlag(true); }

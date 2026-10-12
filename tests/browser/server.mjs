@@ -16,7 +16,7 @@ function localCert() {
 
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".json": "application/json", ".webmanifest": "application/manifest+json" };
 
-export function startServer({ port, vercelJson, publicDir, override = {} }) {
+export function startServer({ port, vercelJson, publicDir, override = {}, onApi }) {
   if (!publicDir) throw new Error("startServer: falta publicDir");
   const cfg = JSON.parse(fs.readFileSync(vercelJson, "utf8"));
   const headersFor = (p) => {
@@ -29,7 +29,17 @@ export function startServer({ port, vercelJson, publicDir, override = {} }) {
   const server = https.createServer(localCert(), (req, res) => {
     const p = new URL(req.url, "https://x").pathname;
     const h = headersFor(p);
-    if (p.startsWith("/api/")) { res.writeHead(404, { ...h, "content-type": "application/json" }); return res.end('{"ok":false}'); }
+    if (p.startsWith("/api/")) {
+      // Las peticiones fetch con keepalive (como las de la telemetría) NO pasan por la interceptación de Puppeteer: se registran
+      // aquí, en el servidor, que es además lo más fiel (llegaron por la red real y pasaron la CSP del navegador).
+      const chunks = [];
+      req.on("data", (c) => chunks.push(c));
+      return req.on("end", () => {
+        onApi?.({ path: p, method: req.method, body: Buffer.concat(chunks).toString("utf8"), headers: req.headers });
+        if (p === "/api/client-error" && req.method === "POST") { res.writeHead(204, h); return res.end(); }
+        res.writeHead(404, { ...h, "content-type": "application/json" }); res.end('{"ok":false}');
+      });
+    }
     let file = path.join(publicDir, p === "/" ? "index.html" : p);
     if (!file.startsWith(publicDir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(publicDir, "index.html"); // SPA fallback
     res.writeHead(200, { ...h, "content-type": MIME[path.extname(file)] || "application/octet-stream" });

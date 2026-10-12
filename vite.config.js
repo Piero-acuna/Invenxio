@@ -1,9 +1,15 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
+// Identificador del despliegue (commit de Vercel): cada error informado dice en qué versión ocurrió.
+const release = (process.env.VERCEL_GIT_COMMIT_SHA || '').slice(0, 12)
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  define: {
+    'import.meta.env.VITE_APP_RELEASE': JSON.stringify(release),
+  },
   server: {
     host: true
   },

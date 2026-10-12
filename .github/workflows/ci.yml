@@ -1,0 +1,76 @@
+# Integración continua: compila, prueba y audita dependencias.
+# (Hallazgo medio #6: 15 avisos acumulados sin que nadie lo notara, y no había CI.)
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 6 * * 1"   # cada lunes: detecta avisos de seguridad NUEVOS aunque nadie toque el código
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      # Dependencias SOLO de pruebas: no entran en package.json ni en el lockfile del producto.
+      - name: Instalar herramientas de prueba
+        run: npm i --no-save --no-audit --no-fund esbuild jsdom @testing-library/react @testing-library/dom
+      - name: Pruebas de API, limiter, política de contraseñas, pagos y observabilidad
+        run: node --experimental-test-module-mocks --test "tests/api/*.test.mjs"
+      - name: Pruebas de frontend (jsdom)
+        run: node tests/frontend/run.mjs
+
+  security-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Lo que llega al navegador de tus clientes: BLOQUEA si hay cualquier aviso moderado o superior (hoy: 0).
+      - name: Dependencias de producción
+        run: npm audit --omit=dev --audit-level=moderate
+      # Herramientas de compilación (hoy: la cadena de Tailwind 3, pendiente de migrar a 4). Informativo.
+      - name: Todas las dependencias (informativo)
+        run: npm audit --audit-level=high
+        continue-on-error: true
+      # OJO: `npm audit` NO ve la dependencia xlsx (se instala desde un tarball de cdn.sheetjs.com).
+      - name: Versión de xlsx (revisar a mano contra los avisos de SheetJS)
+        run: node -e "console.log('xlsx', require('./node_modules/xlsx/package.json').version)"
+
+  # Pruebas en Chrome real (CSP, cabeceras, flujo de contraseñas, telemetría). No bloqueante hasta confirmar que
+  # el runner descarga/ejecuta el Chromium de @sparticuz/chromium sin problemas en tu organización.
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm i --no-save --no-audit --no-fund esbuild puppeteer-core @sparticuz/chromium
+      - run: node tests/browser/csp.mjs
+      - run: node tests/browser/e2e.mjs

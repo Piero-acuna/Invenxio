@@ -10,6 +10,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { Component } from "react";
 import { AlertTriangle, RefreshCw } from "lucide-react";
+import { reportClientError } from "../../utils/telemetry";
 
 export default class ErrorBoundary extends Component {
   constructor(props) {
@@ -23,6 +24,9 @@ export default class ErrorBoundary extends Component {
 
   componentDidCatch(error, info) {
     console.error("[ErrorBoundary] Error no atrapado en el árbol de React:", error, info?.componentStack);
+    // Una caída de React deja la pantalla en blanco: es el error MÁS importante de enterarse.
+    const level = this.props.level || "app";
+    reportClientError(error, { level: level === "app" ? "fatal" : "error", context: `ErrorBoundary:${level}`, stackExtra: info?.componentStack });
   }
 
   handleRetry = () => {

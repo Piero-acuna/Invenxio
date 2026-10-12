@@ -114,3 +114,17 @@ test("parámetros enviados a la base: ventana en segundos (redondeo hacia arriba
   await rateLimited(req({ "x-real-ip": "3.3.3.3" }), makeRes(), opts({ maxHits: 7, windowMs: 1500 }), deps);
   assert.equal(st.calls[0].name, "rate_limit_hit"); assert.equal(st.calls[0].p_window_seconds, 2); assert.equal(st.calls[0].p_max, 7);
 });
+
+test("failOpen:false: si el contador compartido cae, se ALERTA (dinero/administración sin límite no puede pasar inadvertido)", async () => {
+  const st = sharedStore({ fail: true }); const alerts = [];
+  const deps = { getAdmin: st.getAdmin, log: logs(), alert: async (e, f) => alerts.push({ e, f }) };
+  await rateLimited(req({ "x-real-ip": "7.7.7.8" }), makeRes(), opts({ failOpen: false, keyPrefix: "culqi-charge:user" }), deps);
+  assert.equal(alerts.length, 1); assert.equal(alerts[0].e, "ratelimit.store_unavailable"); assert.equal(alerts[0].f.prefix, "culqi-charge:user");
+});
+
+test("failOpen (por defecto): si el contador cae NO se alerta en cada petición (solo se registra)", async () => {
+  const st = sharedStore({ fail: true }); const alerts = [];
+  const deps = { getAdmin: st.getAdmin, log: logs(), alert: async (e, f) => alerts.push({ e, f }) };
+  for (let i = 0; i < 3; i++) await rateLimited(req({ "x-real-ip": "7.7.7.9" }), makeRes(), opts(), deps);
+  assert.equal(alerts.length, 0);
+});

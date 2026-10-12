@@ -30,6 +30,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { createHash } from "node:crypto";
 import { supabaseAdmin } from "./_supabaseAdmin.js";
+import { log as structuredLog, notifyCritical } from "./_log.js";
 
 const MEM_MAX_KEYS = 5000;
 const mem = new Map(); // key -> { start, count, windowMs }  (el orden de inserción sirve para desalojar)
@@ -86,7 +87,7 @@ export async function rateLimited(
   { maxHits = 30, windowMs = 60_000, keyPrefix = "", identity = null, failOpen = true } = {},
   deps = {}
 ) {
-  const { getAdmin = supabaseAdmin, now = Date.now, log = console } = deps;
+  const { getAdmin = supabaseAdmin, now = Date.now, log = structuredLog, alert = notifyCritical } = deps;
   const subject = identity ? `u:${identity}` : `ip:${clientIp(req)}`;
   const key = `${keyPrefix}:${sha(subject)}`;
 
@@ -111,6 +112,8 @@ export async function rateLimited(
     } catch (err) {
       log.error("rate-limit: contador compartido no disponible:", err?.message || err);
       if (!failOpen) {
+        // Endpoint de dinero/administración rechazando por falta del contador: alguien tiene que enterarse.
+        await alert("ratelimit.store_unavailable", { prefix: keyPrefix, err: err?.message });
         res.setHeader("Retry-After", "5");
         res.status(503).json({ ok: false, error: "Servicio temporalmente no disponible. Intenta de nuevo en unos segundos." });
         return true;

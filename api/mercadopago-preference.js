@@ -29,6 +29,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { verifyBearerToken } from "./_supabaseAdmin.js";
 import { rateLimited } from "./_rateLimit.js";
+import { log } from "./_log.js";
 
 import { PLAN_AMOUNT_USD } from "../src/config/pricing.js";
 
@@ -105,7 +106,7 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true, initPoint: preference.init_point });
   } catch (err) {
     const status = err.status || 500;
-    console.error("mercadopago-preference error:", err);
+    log.error("mercadopago-preference error", { err });
     return res.status(status).json({ ok: false, error: "Error interno al iniciar el pago." });
   }
 }

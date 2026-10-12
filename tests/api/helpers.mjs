@@ -10,6 +10,7 @@ export function makeRes() {
     setHeader(k, v) { this.headers[k] = v; },
     status(c) { this.statusCode = c; return this; },
     json(b) { this.body = b; return this; },
+    end() { this.ended = true; return this; },
   };
 }
 export const makeReq = (body, method = "POST", headers = {}) => ({ method, headers, body, query: {}, socket: {} });
@@ -22,7 +23,8 @@ export function makeAdmin(o = {}) {
   };
   class Q {
     constructor(table) { this.table = table; this.filters = {}; }
-    select() { return this; }
+    select(_cols, opts) { this.opts = opts; return this; }
+    gte(k, v) { this.gteF = { k, v }; return this; }
     eq(k, v) { this.filters[k] = v; return this; }
     insert(row) { this.op = "insert"; this.row = row; return this; }
     update(obj) { this.op = "update"; this.obj = obj; return this; }
@@ -38,7 +40,7 @@ export function makeAdmin(o = {}) {
           if (st.tokens.has(this.row.token_id)) return { data: null, error: { code: "23505", message: "duplicate key" } };
           st.tokens.add(this.row.token_id);
           const id = randomUUID();
-          st.payments.set(id, { id, ...this.row });
+          st.payments.set(id, { id, created_at: new Date().toISOString(), ...this.row });
           return { data: { id }, error: null };
         }
         if (this.op === "update") {
@@ -47,6 +49,11 @@ export function makeAdmin(o = {}) {
           const cur = st.payments.get(this.filters.id);
           if (cur) Object.assign(cur, this.obj);
           return { data: null, error: null };
+        }
+        if (this.opts?.count) {   // consulta de conteo (tope de intentos por país)
+          if (o.capError) return { count: null, error: o.capError };
+          const rows = [...st.payments.values()].filter((r) => Object.entries(this.filters).every(([k, v]) => r[k] === v) && (!this.gteF || r[this.gteF.k] >= this.gteF.v));
+          return { count: rows.length, data: null, error: null };
         }
         if (o.readError) return { data: null, error: o.readError };
         return { data: st.payments.get(this.filters.id) ?? null, error: null };
@@ -92,11 +99,12 @@ export function makeFetch(o = {}) {
 
 export function makeDeps(o = {}) {
   const logs = { error: [], warn: [] };
+  const alerts = [];
   const sleeps = [];
   const admin = o.admin ?? makeAdmin(o.adminOpts);
   const fetchFn = o.fetchFn ?? makeFetch(o.fetchOpts);
   return {
-    admin, fetchFn, logs, sleeps,
+    admin, fetchFn, logs, sleeps, alerts,
     deps: {
       getAdmin: () => admin,
       verify: o.verify ?? (async () => ({ id: CID, email: "dueno@empresa.pe" })),
@@ -104,6 +112,7 @@ export function makeDeps(o = {}) {
       fetchFn,
       sleep: async (ms) => { sleeps.push(ms); },
       log: { error: (...a) => logs.error.push(a), warn: (...a) => logs.warn.push(a) },
+      alert: async (event, fields) => { alerts.push({ event, fields }); },
     },
   };
 }

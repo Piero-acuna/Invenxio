@@ -32,6 +32,7 @@ import { createHmac } from "crypto";
 import { supabaseAdmin } from "./_supabaseAdmin.js";
 import { rateLimited } from "./_rateLimit.js";
 import { applyPayment } from "./_billing.js";
+import { log, notifyCritical } from "./_log.js";
 
 import { PLAN_DAYS } from "../src/config/pricing.js";
 
@@ -81,7 +82,8 @@ export default async function handler(req, res) {
     }
 
     if (!process.env.MP_ACCESS_TOKEN) {
-      console.error("MP_ACCESS_TOKEN no está configurada.");
+      log.error("mercadopago-webhook: MP_ACCESS_TOKEN no está configurada");
+      await notifyCritical("mercadopago.misconfigured", { missing: "MP_ACCESS_TOKEN" });
       return res.status(500).json({ ok: false });
     }
 
@@ -93,7 +95,7 @@ export default async function handler(req, res) {
     const payment = await mpRes.json();
 
     if (!mpRes.ok) {
-      console.error("mercadopago-webhook: no se pudo leer el pago", payment);
+      log.error("mercadopago-webhook: no se pudo leer el pago", { paymentId, payment });   // redactado: el objeto trae datos del pagador
       return res.status(200).json({ ok: false }); // 200 igual, para no generar reintentos infinitos de un pago inválido
     }
 
@@ -105,7 +107,7 @@ export default async function handler(req, res) {
 
     const companyId = payment.external_reference || payment.metadata?.company_id || payment.metadata?.companyId;
     if (!companyId) {
-      console.error("mercadopago-webhook: pago aprobado sin companyId en external_reference", paymentId);
+      log.error("mercadopago-webhook: pago aprobado sin companyId en external_reference", { paymentId });
       return res.status(200).json({ ok: false });
     }
 
@@ -124,17 +126,19 @@ export default async function handler(req, res) {
         days: PLAN_DAYS,
       });
     } catch (applyErr) {
-      console.error("mercadopago-webhook: error aplicando el pago", paymentId, applyErr?.message || applyErr);
+      log.error("mercadopago-webhook: error aplicando el pago", { paymentId, companyId, code: applyErr?.code, err: applyErr?.message });
       // Datos que nunca van a funcionar (companyId inválido / inexistente): 200 para no
       // generar reintentos infinitos. Cualquier otro fallo (base caída…): 500 para que
       // Mercado Pago REINTENTE — es seguro porque apply es idempotente.
       const permanent = ["22P02", "P0002", "22023", "42501"].includes(applyErr?.code);
+      // Un pago aprobado que NO se pudo activar es un incidente: se avisa (Mercado Pago reintentará).
+      if (!permanent) await notifyCritical("mercadopago.apply_failed", { paymentId, companyId, code: applyErr?.code, err: applyErr?.message });
       return res.status(permanent ? 200 : 500).json({ ok: false });
     }
 
     return res.status(200).json({ ok: true });
   } catch (err) {
-    console.error("mercadopago-webhook error:", err);
+    log.error("mercadopago-webhook error:", { err });
     // 200 igual: si devolvemos error, Mercado Pago reintenta indefinidamente
     // notificaciones que probablemente van a seguir fallando por lo mismo.
     return res.status(200).json({ ok: false });

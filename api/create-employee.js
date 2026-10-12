@@ -25,6 +25,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { supabaseAdmin, verifyBearerToken } from "./_supabaseAdmin.js";
 import { rateLimited } from "./_rateLimit.js";
+import { log } from "./_log.js";
 import { validatePassword, PASSWORD_HINT } from "../src/utils/passwordPolicy.js";
 
 export default async function handler(req, res) {
@@ -110,7 +111,7 @@ export default async function handler(req, res) {
     if (createErr) {
       // Mensajes controlados: no se devuelve el texto interno del proveedor de Auth.
       const code = createErr.code || "";
-      console.error("create-employee: createUser falló:", code, createErr.message);
+      log.error("create-employee: createUser falló", { code, err: createErr.message });
       if (code === "email_exists" || code === "user_already_exists" || /already (been )?registered/i.test(createErr.message || "")) {
         return res.status(409).json({ ok: false, error: "Ese correo ya está registrado." });
       }
@@ -154,7 +155,7 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true, uid });
   } catch (err) {
     const status = err.status || 500;
-    console.error("create-employee error:", err);
+    log.error("create-employee error", { err });
     return res.status(status).json({ ok: false, error: err.message || "Error interno al registrar al empleado." });
   }
 }

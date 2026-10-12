@@ -4,6 +4,7 @@ import test, { afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { render, screen, cleanup, waitFor, act } from "@testing-library/react";
 import { AuthProvider, useAuth } from "../../src/contexts/AuthContext.jsx";
+import { reportClientError, __resetTelemetry } from "../../src/utils/telemetry.js";
 
 const STRONG = "Tomate azul bajo la lluvia 77";
 const sessionFor = (meta = {}) => ({ access_token: "t", user: { id: "u1", email: "ana.torres@tienda.pe", user_metadata: { name: "Ana Torres", ...meta }, identities: [{ provider: "email" }] } });
@@ -117,4 +118,15 @@ test("register: contraseña débil se rechaza ANTES de signUp, con el mensaje re
   await act(async () => { await globalThis.__ctx.register("ana@x.pe", STRONG, "Ana", "Mi Tienda"); });
   assert.equal(fake.calls.signUp.length, 1);
   assert.equal(fake.calls.signUp[0].password, STRONG);
+});
+
+test("telemetría: AuthContext pasa el token de sesión (y lo retira al cerrar sesión) para asociar errores al usuario", async () => {
+  __resetTelemetry();
+  const fake = setup({ session: { ...sessionFor(), access_token: "jwt-abc" } }); await mount();
+  const sent = []; const deps = { enabled: true, fetchFn: async (u, i) => { sent.push(i.headers); return {}; }, win: { location: { pathname: "/" } } };
+  reportClientError(new Error("con sesión"), {}, deps);
+  assert.equal(sent[0].Authorization, "Bearer jwt-abc");
+  await act(async () => { await fake.emit("SIGNED_OUT", null); });
+  reportClientError(new Error("sin sesión"), {}, deps);
+  assert.equal(sent[1].Authorization, undefined);
 });
