@@ -154,7 +154,7 @@ export default function MapaTab({ locations, stockByLocation, stockByProduct, wa
         filteredLocations.length === 0 ? (
           <EmptyState icon={<MapPin size={28}/>} msg={locations.length === 0 ? "Aún no hay ubicaciones en el almacén." : "Sin resultados para tu búsqueda."} sub={canManage && locations.length === 0 ? "Crea tu primera ubicación con el botón de arriba." : ""} />
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-start">
             {filteredLocations.map(loc => {
               const items      = stockByLocation[loc.id] || [];
               const withStock  = items.filter(i => i.qty > 0);
@@ -188,7 +188,7 @@ export default function MapaTab({ locations, stockByLocation, stockByProduct, wa
                   </div>
 
                   {/* Productos en esta ubicación */}
-                  <div className="border-t border-slate-700/50 pt-2.5 space-y-2.5 min-h-[2.5rem]">
+                  <div className="border-t border-slate-700/50 pt-2.5 space-y-2.5 min-h-[2.5rem] max-h-80 overflow-y-auto pr-1 overscroll-contain [scrollbar-width:thin] [scrollbar-color:#475569_transparent]">
                     {withStock.length === 0 ? (
                       <div className="flex items-center gap-2 py-1">
                         <Package size={12} className="text-slate-700 flex-shrink-0"/>
@@ -269,7 +269,7 @@ export default function MapaTab({ locations, stockByLocation, stockByProduct, wa
                     </div>
                     <span className="font-mono font-bold text-amber-400 flex-shrink-0 ml-3">{totalQty} {p.packName || "empaques"}</span>
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto pr-1 overscroll-contain [scrollbar-width:thin] [scrollbar-color:#475569_transparent]">
                     {locs.map(l => (
                       <span key={l.id} className="text-[11px] px-2 py-0.5 bg-slate-700 border border-slate-600 rounded-full text-slate-300">
                         📍 {l.locationName}: <span className="font-mono font-bold text-amber-400">{l.qty}</span>

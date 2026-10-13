@@ -343,7 +343,7 @@ export default function ProductosTab({ warehouseProducts, stockByProduct, locati
       {filtered.length === 0 ? (
         <EmptyState icon={<Boxes size={28}/>} msg={warehouseProducts.length === 0 ? "Aún no hay productos en el almacén." : "Sin resultados para tu búsqueda."} sub={warehouseProducts.length === 0 ? "Créalos desde Inventario → Nuevo Producto → destino \"📦 Almacén\"." : ""} />
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-start">
           {filtered.map(p => {
             const locs = (stockByProduct[p.id] || []).filter(s => s.qty > 0);
             const totalPacks = locs.reduce((s, i) => s + (i.qty || 0), 0);
@@ -382,7 +382,7 @@ export default function ProductosTab({ warehouseProducts, stockByProduct, locati
                 )}
 
                 {/* Ubicación, nombre y cantidad por ubicación */}
-                <div className="border-t border-slate-700/50 pt-2 space-y-1">
+                <div className="border-t border-slate-700/50 pt-2 space-y-1 max-h-24 overflow-y-auto pr-1 overscroll-contain [scrollbar-width:thin] [scrollbar-color:#475569_transparent]">
                   {locs.length === 0 ? (
                     <p className="text-[11px] text-slate-600 italic">Sin stock en ninguna ubicación</p>
                   ) : locs.map(l => (

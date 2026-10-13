@@ -1,0 +1,88 @@
+(migraciones aplicadas dos veces sin errores si no hay líneas ERROR arriba)
+
+################ security_attacks.sql ################
+── H-1: auto-unión ──
+H1a join_company por usuario sin perfil -> RECHAZADO: function public.join_company(unknown, unknown, unknown) does not exist
+    ¿tiene perfil ahora? 0
+    ve productos de A? filas=0
+H1b INSERT directo users(empleado) -> RECHAZADO: permission denied for table users
+── H-X: trial infinito creando empresa a mano ──
+X1 INSERT companies directo -> RECHAZADO: permission denied for table companies
+X2 INSERT users owner       -> RECHAZADO: permission denied for table users
+X3 INSERT subscriptions trial 100 años -> RECHAZADO: permission denied for table subscriptions
+    ¿suscripción activa? false
+── H-P: cajero (solo ver_inventario + registrar_ventas) ──
+P1 UPDATE directo products.price=0 -> OK, filas afectadas=0
+   precio ahora: 2.00 nombre: Galleta
+P2 UPDATE directo products.stock=99999 -> OK, filas afectadas=0
+P3 invoice_counters: crear con value=1 -> RECHAZADO: permission denied for table invoice_counters
+P4 invoice_counters: poner value=999999 -> RECHAZADO: permission denied for table invoice_counters
+P5 cajero lee COMPRAS (costos)? filas=0
+P6 cajero cancela venta ajena (cancel_sale) -> RECHAZADO: No autorizado: cancelar una venta requiere el permiso eliminar_registros.
+── H-S: ventas con p_user_name falsificado y fecha retroactiva ──
+S1 record_sale como Cajero A diciendo ser "Dueño A" y fecha 2020-01-01 -> RECHAZADO: La fecha del registro no puede diferir más de 2 días de la fecha actual del servidor.
+S2 cantidad NEGATIVA en venta (sube stock, total negativo) -> RECHAZADO: La cantidad debe ser mayor que cero.
+   stock=100.000
+S3 compra con cantidad negativa por EMP -> RECHAZADO: La cantidad debe ser mayor que cero.
+   stock=100.000
+── H-W: escrituras con suscripción vencida ──
+W1 record_sale con suscripción vencida -> RECHAZADO: La suscripción de esta empresa no está activa. Renueva tu plan para registrar o modificar datos.
+W2 INSERT producto con suscripción vencida (EMP) -> RECHAZADO: La suscripción de esta empresa no está activa. Renueva tu plan para registrar o modificar datos.
+
+################ security_other_findings.sql ################
+── Otros hallazgos ──
+T1 EMP (empresa A) ajusta stock de almacén de la empresa B -> RECHAZADO: La ubicación no existe o no pertenece a esta empresa.
+   stock de B ahora: 50.000
+T2 UPDATE directo supplier_sales (total=0.01, status=Cancelado, sin devolver stock) -> RECHAZADO: Una venta a proveedor registrada no se edita: cancélala y registra una nueva.
+   fila: total=10.00 qty=1.000 status=Entregado
+T3 cleanup_zero_stock_products con base_name = "%" por EMP -> 0
+   "Zeta (x)" sobrevive? 1
+OK (ejecutó)
+T4 CAJERO (solo registrar_ventas) lee COMPRAS y costos -> filas=0
+T5 dueño cambia el id de un empleado -> RECHAZADO: No se puede cambiar el id de un usuario.
+
+################ security_legit_flows.sql ################
+══ FLUJOS LEGÍTIMOS (deben seguir funcionando) ══
+✅ F1 cajero registra venta (fecha de hoy) y el actor queda sellado  →  OK n=1
+✅    created_by sellado  →  Cajero A
+✅    stock bajó 100→98  →  98.000
+✅ F2 cajero con fecha de ayer/mañana (zona horaria) sigue válido  →  OK n=1
+✅ F3 empleado registra compra  →  OK n=1
+✅ F4 empleado ajusta stock (+5)  →  OK n=1
+✅ F5 editor edita nombre/precio por UPDATE directo (1 fila)  →  OK n=1
+✅ F6 editor intenta cambiar STOCK por UPDATE directo  →  RECHAZADO: El stock solo cambia con ventas, compras o ajustes registrados (adjust_product_stock).
+✅ F7 cajero obtiene número de comprobante  →  1
+✅ F8 cajero NO puede escribir el contador a mano  →  RECHAZADO: permission denied for table invoice_counters
+✅ F9 empleado crea un producto nuevo (INSERT directo)  →  OK n=1
+✅ F10 dashboard del empleado (RPC invoker)  →  {"recent": [{"id": "8b519655-5
+✅ F11 dueño ve ventas y compras  →  4
+✅ F12 cajero solo ve ventas (no compras)  →  venta
+✅ F13 empleado con ventas+compras ve ambos tipos  →  compra,venta
+── Almacén y proveedores ──
+✅ F14 crea ubicación (INSERT directo)  →  OK n=1
+✅ F15 crea producto de almacén (INSERT directo)  →  OK n=1
+✅ F16 compra de almacén  →  OK n=1
+✅    stock almacén = 10  →  10.000
+✅ F17 venta a proveedor (Pendiente)  →  OK n=1
+✅    stock almacén = 6  →  6.000
+✅ F18 "Marcar entregado" (UPDATE directo Pendiente→Entregado)  →  OK n=1
+✅ F19 cancelar por UPDATE directo  →  RECHAZADO: Para cancelar una venta a proveedor usa "Cancelar": devuelve el stock al almacén.
+✅ F20 cancelar por RPC devuelve stock  →  OK n=1
+✅    stock almacén vuelve a 10  →  10.000
+✅ F21 enviar de almacén a tienda  →  OK n=1
+✅    stock tienda subió 12  →  12.000
+
+✅ F23 editar proveedor (phone) sin tocar estadísticas  →  OK n=1 / spent=0.00
+✅ F24 borrar producto de almacén (RPC)  →  OK n=1
+✅ F25 limpieza de duplicados normal borra la variante en 0  →  1
+── Alta de empleados (service_role) y gestión del dueño ──
+✅ F26 /api/create-employee (service_role) inserta el perfil  →  OK
+✅ F27 dueño cambia permisos (booleanos)  →  OK n=1
+✅ F28 dueño intenta permiso no booleano  →  RECHAZADO: Todos los valores de permissions deben ser true/false.
+✅ F29 con suscripción vencida el dueño AÚN puede desactivar empleados  →  OK n=1
+✅ F30 con suscripción vencida las LECTURAS siguen  →  6
+✅ F31 con suscripción vencida el dueño no escribe  →  RECHAZADO: La suscripción de esta empresa no está activa. Renueva tu plan para registrar o modificar datos.
+✅ F32 service_role (webhook de pago) sigue activando suscripción  →  OK
+✅ F33 tras pagar, vuelve a escribir  →  OK n=1
+✅ F34 signup normal: create_company sigue funcionando  →  dddddddd-0000-0000-0000-000000000005
+✅    y su trial es de 14 días  →  14
