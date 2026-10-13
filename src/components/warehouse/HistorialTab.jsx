@@ -4,13 +4,18 @@
 // almacén. Extraído de WarehouseModule.jsx al separar el monolito.
 // ─────────────────────────────────────────────────────────────────────────────
 import { useState, useMemo } from "react";
-import { Search, History } from "lucide-react";
+import { Search, History, ChevronDown, ChevronsDownUp, ChevronsUpDown } from "lucide-react";
 import { EmptyState } from "../shared/StatusUI";
 import { MOVEMENT_TYPES, TYPE_CFG } from "./constants";
 
 export default function HistorialTab({ movements }) {
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
+  // Movimientos expandidos (por clave). Contraídos: producto, tipo, cantidad y fecha.
+  const [expanded, setExpanded] = useState(() => new Set());
+  function toggleExpanded(key) {
+    setExpanded(prev => { const n = new Set(prev); n.has(key) ? n.delete(key) : n.add(key); return n; });
+  }
 
   const filtered = useMemo(() => movements.filter(m => {
     const matchType = filter === "all" || m.type === filter;
@@ -36,6 +41,17 @@ export default function HistorialTab({ movements }) {
             </button>
           ))}
         </div>
+        {filtered.length > 0 && (() => {
+          const keys = filtered.map((m, i) => m.id || i);
+          const allOpen = keys.every(k => expanded.has(k));
+          return (
+            <button onClick={() => setExpanded(allOpen ? new Set() : new Set(keys))}
+              className="flex items-center gap-1.5 px-3 py-2 bg-slate-800 border border-slate-700 hover:border-slate-600 text-slate-300 text-xs rounded-lg transition-colors">
+              {allOpen ? <ChevronsDownUp size={13}/> : <ChevronsUpDown size={13}/>}
+              {allOpen ? "Contraer todo" : "Expandir todo"}
+            </button>
+          );
+        })()}
       </div>
 
       {filtered.length === 0 ? (
@@ -44,22 +60,35 @@ export default function HistorialTab({ movements }) {
         <div className="space-y-2">
           {filtered.map((m, i) => {
             const cfg = TYPE_CFG[m.type] || TYPE_CFG.entrada;
+            const key = m.id || i;
+            const isOpen = expanded.has(key);
             return (
-              <div key={m.id || i} className="p-3 bg-slate-800/60 border border-slate-700/60 rounded-xl">
-                <div className="flex items-start gap-3">
-                  <span className={`mt-0.5 flex-shrink-0 ${cfg.color}`}>{cfg.icon}</span>
+              <div key={key} className="bg-slate-800/60 border border-slate-700/60 rounded-xl">
+                {/* Resumen — siempre visible, toda la fila es el botón de expandir */}
+                <button type="button" onClick={() => toggleExpanded(key)} aria-expanded={isOpen}
+                  className="w-full p-3 flex items-center gap-3 text-left">
+                  <span className={`flex-shrink-0 ${cfg.color}`}>{cfg.icon}</span>
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center justify-between gap-2">
                       <p className="text-sm font-semibold text-slate-200 truncate">{m.productName}</p>
                       <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${cfg.bg} ${cfg.color} flex-shrink-0`}>{cfg.label}</span>
                     </div>
-                    <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-1 text-xs text-slate-500">
+                    <div className="flex items-center gap-3 mt-0.5 text-xs text-slate-500">
+                      <span className="font-mono font-bold text-amber-400">{m.qty} {m.packName || "und"}</span>
+                      <span>{m.date}{m.time ? ` · ${m.time}` : ""}</span>
+                    </div>
+                  </div>
+                  <ChevronDown size={14} className={`flex-shrink-0 text-slate-500 transition-transform ${isOpen ? "rotate-180" : ""}`} />
+                </button>
+
+                {/* Detalle */}
+                {isOpen && (
+                  <div className="px-3 pb-3 pl-10 -mt-1 border-t border-slate-700/40 pt-2">
+                    <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-slate-500">
                       {m.type === "entrada" && m.toLocationName   && <span>→ {m.toLocationName}</span>}
                       {m.type === "salida"  && m.fromLocationName && <span>← {m.fromLocationName}</span>}
                       {m.type === "traslado" && <span>{m.fromLocationName} → {m.toLocationName}</span>}
                       {m.type === "envio_inventario" && <span>{m.fromLocationName} → 🏪 {m.storeProductName || "Tienda"}</span>}
-                      <span className="font-mono font-bold text-amber-400">{m.qty} {m.packName || "und"}</span>
-                      <span>{m.date}{m.time ? ` · ${m.time}` : ""}</span>
                       {m.reason && <span className="italic">{m.reason}</span>}
                       {m.userName && <span>por {m.userName}</span>}
                     </div>
@@ -78,7 +107,7 @@ export default function HistorialTab({ movements }) {
                       </div>
                     )}
                   </div>
-                </div>
+                )}
               </div>
             );
           })}

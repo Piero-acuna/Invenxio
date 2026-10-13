@@ -12,6 +12,7 @@
 import { useState, useMemo } from "react";
 import {
   X, Edit3, Trash2, Search, RefreshCw, CheckCircle, MapPin, Boxes, Plus, Info,
+  ChevronDown, ChevronsDownUp, ChevronsUpDown,
 } from "lucide-react";
 import { updateWarehouseProduct, deleteWarehouseProduct, addWarehouseMovement, syncExpiryLots } from "../../services/firestoreService";
 import { logAndGetErrorMessage } from "../../utils/errors";
@@ -43,6 +44,13 @@ export default function ProductosTab({ warehouseProducts, stockByProduct, locati
   // que ya existe en Registrar Movimiento, así queda igual de auditado.
   const [movingLocId, setMovingLocId] = useState(null); // locationId que se está moviendo, o null
   const [moveTarget,  setMoveTarget]  = useState("");
+
+  // Tarjetas expandidas (por id de producto). Por defecto todas colapsadas:
+  // solo se ve nombre, código y total; al expandir aparece el detalle.
+  const [expanded, setExpanded] = useState(() => new Set());
+  function toggleExpanded(id) {
+    setExpanded(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  }
 
   function setF(key, val) { setForm(f => ({ ...f, [key]: val })); }
 
@@ -165,6 +173,16 @@ export default function ProductosTab({ warehouseProducts, stockByProduct, locati
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar…"
             className="w-full pl-8 pr-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500 transition-colors" />
         </div>
+        {filtered.length > 0 && (() => {
+          const allOpen = filtered.every(p => expanded.has(p.id));
+          return (
+            <button onClick={() => setExpanded(allOpen ? new Set() : new Set(filtered.map(p => p.id)))}
+              className="flex items-center gap-1.5 px-3 py-2 bg-slate-800 border border-slate-700 hover:border-slate-600 text-slate-300 text-xs rounded-lg transition-colors">
+              {allOpen ? <ChevronsDownUp size={13}/> : <ChevronsUpDown size={13}/>}
+              {allOpen ? "Contraer todo" : "Expandir todo"}
+            </button>
+          );
+        })()}
       </div>
 
       {showForm && editItem && (
@@ -349,58 +367,72 @@ export default function ProductosTab({ warehouseProducts, stockByProduct, locati
             const totalPacks = locs.reduce((s, i) => s + (i.qty || 0), 0);
             const lots = lotsByProduct[p.id] || [];
             const expirySummary = getExpirySummary(lots);
+            const isOpen = expanded.has(p.id);
             return (
               <div key={p.id} className="bg-slate-800/60 border border-slate-700/50 rounded-xl p-3.5 space-y-2">
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-white truncate">{p.name}</p>
-                    {p.sku && <p className="text-[10px] font-mono text-slate-500">{p.sku}</p>}
-                    {getExpiryLabel(expirySummary) && (
-                      <span className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold border mt-1 ${getExpiryBadgeClass(expirySummary.status)}`}>
-                        {getExpiryLabel(expirySummary)}
-                      </span>
-                    )}
-                  </div>
+                  <button type="button" onClick={() => toggleExpanded(p.id)} aria-expanded={isOpen}
+                    aria-label={isOpen ? `Contraer ${p.name}` : `Expandir ${p.name}`}
+                    className="min-w-0 flex-1 flex items-start gap-1.5 text-left">
+                    <ChevronDown size={14} className={`mt-0.5 flex-shrink-0 text-slate-500 transition-transform ${isOpen ? "rotate-180" : ""}`} />
+                    <span className="min-w-0 block">
+                      <span className="block text-sm font-bold text-white truncate">{p.name}</span>
+                      {p.sku && <span className="block text-[10px] font-mono text-slate-500">{p.sku}</span>}
+                      {getExpiryLabel(expirySummary) && (
+                        <span className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold border mt-1 ${getExpiryBadgeClass(expirySummary.status)}`}>
+                          {getExpiryLabel(expirySummary)}
+                        </span>
+                      )}
+                    </span>
+                  </button>
                   <div className="flex gap-1 flex-shrink-0">
                     <button onClick={() => openEdit(p)} aria-label="Editar producto" className="p-1.5 text-slate-500 hover:text-amber-400 hover:bg-slate-700 rounded-lg transition-colors"><Edit3 size={12}/></button>
                     <button onClick={() => handleDelete(p)} aria-label="Eliminar producto" className="p-1.5 text-slate-500 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors"><Trash2 size={12}/></button>
                   </div>
                 </div>
-                <p className="text-[11px] text-amber-400/80">
-                  📦 {p.unitType === "peso"
-                    ? "A granel — Kg"
-                    : p.packsPerCase > 1 ? `${p.packName} = ${p.packsPerCase} packs × ${p.unitsPerPack} und = ${p.packQty} und` : `${p.packName} × ${p.packQty} und`}
-                  {Number(p.unitPrice) > 0 ? ` · ${formatMoney(p.unitPrice, currencySymbol)} ${p.unitType === "peso" ? "por Kg" : `por ${p.packName}`}` : ""}
-                </p>
-                {p.description && <p className="text-[11px] text-slate-500 line-clamp-2">{p.description}</p>}
-                {lots.length > 0 && (
-                  <p className="text-[10px] text-slate-500 font-mono">
-                    {lots.length === 1
-                      ? <>Caduca: {new Date(`${lots[0].expiryDate}T12:00:00`).toLocaleDateString("es-PE")}</>
-                      : <>{lots.length} lotes — el más próximo: {new Date(`${expirySummary.nearest.expiryDate}T12:00:00`).toLocaleDateString("es-PE")}</>}
-                  </p>
-                )}
 
-                {/* Ubicación, nombre y cantidad por ubicación */}
-                <div className="border-t border-slate-700/50 pt-2 space-y-1 max-h-24 overflow-y-auto pr-1 overscroll-contain [scrollbar-width:thin] [scrollbar-color:#475569_transparent]">
-                  {locs.length === 0 ? (
-                    <p className="text-[11px] text-slate-600 italic">Sin stock en ninguna ubicación</p>
-                  ) : locs.map(l => (
-                    <div key={l.id} className="flex items-center justify-between text-[11px]">
-                      <span className="text-slate-400 flex items-center gap-1"><MapPin size={10} className="text-amber-400"/>{l.locationName}</span>
-                      <span className="font-mono font-bold text-amber-400">{l.qty} {p.packName}</span>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="flex items-center justify-between border-t border-slate-700/50 pt-2">
+                {/* Total — siempre visible, también con la tarjeta contraída */}
+                <button type="button" onClick={() => toggleExpanded(p.id)} tabIndex={-1}
+                  className="w-full flex items-center justify-between border-t border-slate-700/50 pt-2 text-left">
                   <span className="text-[10px] text-slate-500 uppercase tracking-wider">Total</span>
                   <span className="font-mono font-bold text-amber-400">{totalPacks} {p.packName}</span>
-                </div>
-                <button onClick={() => setStockFor(p)}
-                  className="w-full flex items-center justify-center gap-1.5 py-1.5 text-[11px] font-semibold text-emerald-400 border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 rounded-lg transition-colors">
-                  <Plus size={11}/> Agregar Stock
                 </button>
+
+                {isOpen && (
+                  <div className="space-y-2">
+                    <p className="text-[11px] text-amber-400/80">
+                      📦 {p.unitType === "peso"
+                        ? "A granel — Kg"
+                        : p.packsPerCase > 1 ? `${p.packName} = ${p.packsPerCase} packs × ${p.unitsPerPack} und = ${p.packQty} und` : `${p.packName} × ${p.packQty} und`}
+                      {Number(p.unitPrice) > 0 ? ` · ${formatMoney(p.unitPrice, currencySymbol)} ${p.unitType === "peso" ? "por Kg" : `por ${p.packName}`}` : ""}
+                    </p>
+                    {p.description && <p className="text-[11px] text-slate-500 line-clamp-2">{p.description}</p>}
+                    {lots.length > 0 && (
+                      <p className="text-[10px] text-slate-500 font-mono">
+                        {lots.length === 1
+                          ? <>Caduca: {new Date(`${lots[0].expiryDate}T12:00:00`).toLocaleDateString("es-PE")}</>
+                          : <>{lots.length} lotes — el más próximo: {new Date(`${expirySummary.nearest.expiryDate}T12:00:00`).toLocaleDateString("es-PE")}</>}
+                      </p>
+                    )}
+
+                    {/* Ubicación, nombre y cantidad por ubicación */}
+                    <div className="border-t border-slate-700/50 pt-2 space-y-1 max-h-24 overflow-y-auto pr-1 overscroll-contain [scrollbar-width:thin] [scrollbar-color:#475569_transparent]">
+                      {locs.length === 0 ? (
+                        <p className="text-[11px] text-slate-600 italic">Sin stock en ninguna ubicación</p>
+                      ) : locs.map(l => (
+                        <div key={l.id} className="flex items-center justify-between text-[11px]">
+                          <span className="text-slate-400 flex items-center gap-1"><MapPin size={10} className="text-amber-400"/>{l.locationName}</span>
+                          <span className="font-mono font-bold text-amber-400">{l.qty} {p.packName}</span>
+                        </div>
+                      ))}
+                    </div>
+
+                    <button onClick={() => setStockFor(p)}
+                      className="w-full flex items-center justify-center gap-1.5 py-1.5 text-[11px] font-semibold text-emerald-400 border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 rounded-lg transition-colors">
+                      <Plus size={11}/> Agregar Stock
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })}
