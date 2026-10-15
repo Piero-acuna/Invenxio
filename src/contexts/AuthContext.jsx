@@ -150,6 +150,10 @@ export function AuthProvider({ children }) {
       if (profile) {
         setUserProfile(profile);
         setCompanyId(profile.companyId);
+        // Latido de actividad: evita que la empresa sea eliminada por inactividad
+        // (migración 0035). El servidor lo limita a 1 escritura cada 30 min y un
+        // fallo aquí nunca debe afectar el inicio de sesión.
+        try { void Promise.resolve(supabase.rpc?.("touch_company_activity")).catch(() => {}); } catch { /* nada */ }
         const company = await getCompanyProfile(profile.companyId);
         setCompanyName(company?.name || "Mi Empresa");
         setCompanyCurrency(
