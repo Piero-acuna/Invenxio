@@ -99,18 +99,20 @@ const PRODUCT_IMPORT_EXAMPLE = [
 // de Inventario (catalog='almacen' esta vez, ver importWarehouseRow), con
 // cantidad = "Cantidad de Empaques" de la fila (acá el stock siempre se
 // cuenta en empaques completos, nunca en unidades sueltas — ver
-// ProductosTab.jsx). Acepta fecha real de Excel o texto "AAAA-MM-DD" /
+// ProductosTab.jsx). "Código de Barras" es opcional: si se deja vacío se
+// autogenera; si se llena no puede repetirse en Almacén ni dentro del mismo
+// archivo. Acepta fecha real de Excel o texto "AAAA-MM-DD" /
 // "DD/MM/AAAA" (ver parseExcelDateCell en utils/importExcel.js).
 const WAREHOUSE_IMPORT_HEADERS = [
-  "Nombre", "SKU / Código", "Categoría", "Marca", "Nombre de Unidad de Empaque",
+  "Nombre", "SKU / Código", "Código de Barras", "Categoría", "Marca", "Nombre de Unidad de Empaque",
   "Unidades por Empaque", "Packs por Caja", "Unidades por Pack",
   "Precio de cada Empaque", "Cantidad de Empaques", "Descripción", "Ubicación",
   "Fecha de Vencimiento", "Fecha de Ingreso",
 ];
 const WAREHOUSE_IMPORT_EXAMPLE = [
-  { "Nombre": "Coca Cola 500ml", "SKU / Código": "", "Categoría": "Bebidas", "Marca": "Coca-Cola", "Nombre de Unidad de Empaque": "Caja", "Unidades por Empaque": 24, "Packs por Caja": "", "Unidades por Pack": "", "Precio de cada Empaque": 50, "Cantidad de Empaques": 5, "Descripción": "", "Ubicación": "Zona A", "Fecha de Vencimiento": "", "Fecha de Ingreso": "" },
-  { "Nombre": "Arroz Extra 1kg", "SKU / Código": "", "Categoría": "Abarrotes", "Marca": "", "Nombre de Unidad de Empaque": "Saco", "Unidades por Empaque": 12, "Packs por Caja": "", "Unidades por Pack": "", "Precio de cada Empaque": 42, "Cantidad de Empaques": 3, "Descripción": "", "Ubicación": "Zona A", "Fecha de Vencimiento": "2027-01-15", "Fecha de Ingreso": "2026-09-26" },
-  { "Nombre": "Galleta de Chocolate", "SKU / Código": "", "Categoría": "Snacks", "Marca": "Field", "Nombre de Unidad de Empaque": "Caja", "Unidades por Empaque": "", "Packs por Caja": 10, "Unidades por Pack": 6, "Precio de cada Empaque": 45, "Cantidad de Empaques": 8, "Descripción": "", "Ubicación": "Zona A", "Fecha de Vencimiento": "", "Fecha de Ingreso": "" },
+  { "Nombre": "Coca Cola 500ml", "SKU / Código": "", "Código de Barras": "7750182000011", "Categoría": "Bebidas", "Marca": "Coca-Cola", "Nombre de Unidad de Empaque": "Caja", "Unidades por Empaque": 24, "Packs por Caja": "", "Unidades por Pack": "", "Precio de cada Empaque": 50, "Cantidad de Empaques": 5, "Descripción": "", "Ubicación": "Zona A", "Fecha de Vencimiento": "", "Fecha de Ingreso": "" },
+  { "Nombre": "Arroz Extra 1kg", "SKU / Código": "", "Código de Barras": "", "Categoría": "Abarrotes", "Marca": "", "Nombre de Unidad de Empaque": "Saco", "Unidades por Empaque": 12, "Packs por Caja": "", "Unidades por Pack": "", "Precio de cada Empaque": 42, "Cantidad de Empaques": 3, "Descripción": "", "Ubicación": "Zona A", "Fecha de Vencimiento": "2027-01-15", "Fecha de Ingreso": "2026-09-26" },
+  { "Nombre": "Galleta de Chocolate", "SKU / Código": "", "Código de Barras": "", "Categoría": "Snacks", "Marca": "Field", "Nombre de Unidad de Empaque": "Caja", "Unidades por Empaque": "", "Packs por Caja": 10, "Unidades por Pack": 6, "Precio de cada Empaque": 45, "Cantidad de Empaques": 8, "Descripción": "", "Ubicación": "Zona A", "Fecha de Vencimiento": "", "Fecha de Ingreso": "" },
 ];
 import { calcProfit, calcMarginPercent } from "../utils/finance";
 import { getExpirySummary, getExpiryLabel, getExpiryBadgeClass, groupLotsByProduct } from "../utils/expiry";
@@ -247,8 +249,11 @@ const InventoryModule = ({
     // Kg en vez de contarse en Packs/Cajas discretas.
     whUnitType: "unidad", // "unidad" | "peso"
     whPackName: "Caja", whPacksPerCase: "", whUnitsPerPack: "", whUnitPrice: "", whPackCount: "", whLocationId: "",
+    // Código de barras del producto de Almacén (el de la caja/empaque). Vacío
+    // = se autogenera al guardar, igual que en Inventario.
+    whBarcode: "",
   });
-  const [saving,      setSaving]      = useState(false);
+  const [saving,     setSaving]      = useState(false);
   const [saveError,   setSaveError]   = useState("");
 
   // Editar producto
@@ -472,6 +477,8 @@ const InventoryModule = ({
     const existingSkus = new Set(warehouseProducts.map(p => (p.sku || "").trim().toLowerCase()).filter(Boolean));
     let autoSkuCounter = parseInt(nextWhSku, 10);
     const usedInBatch = new Set();
+    const existingBarcodes = new Set(warehouseProducts.map(p => String(p.barcode || "").trim().toLowerCase()).filter(Boolean));
+    const barcodesInBatch = new Set();
     const locByName = {};
     locations.forEach(l => { locByName[(l.name || "").trim().toLowerCase()] = l; });
 
@@ -479,6 +486,7 @@ const InventoryModule = ({
       const name = String(raw["Nombre"] ?? "").trim();
       const label = name || "(sin nombre)";
       let sku = String(raw["SKU / Código"] ?? "").trim();
+      const barcode = String(raw["Código de Barras"] ?? "").trim();
       const packName = String(raw["Nombre de Unidad de Empaque"] ?? "").trim() || "Caja";
       // "Packs por Caja" + "Unidades por Pack" (si vienen ambas) calculan
       // el total y quedan guardadas como desglose; si no, se usa
@@ -509,6 +517,13 @@ const InventoryModule = ({
       }
       usedInBatch.add(sku.toLowerCase());
 
+      if (barcode) {
+        if (existingBarcodes.has(barcode.toLowerCase()) || barcodesInBatch.has(barcode.toLowerCase())) {
+          return { ok: false, label, error: `El código de barras "${barcode}" ya existe en Almacén (o está repetido en este mismo archivo).` };
+        }
+        barcodesInBatch.add(barcode.toLowerCase());
+      }
+
       // Fecha de vencimiento (opcional) — igual que en Inventario: se crea
       // UN lote de caducidad para este producto DESPUÉS de crearlo (ver
       // importWarehouseRow, que recién ahí conoce el ID real del producto).
@@ -521,7 +536,7 @@ const InventoryModule = ({
         ok: true,
         label: `${name} (SKU ${sku})`,
         values: {
-          name, sku, packName, packQty, unitPrice, packCount,
+          name, sku, barcode, packName, packQty, unitPrice, packCount,
           packsPerCase: packsPerCase || null, unitsPerPack: unitsPerPack || null,
           description: String(raw["Descripción"] ?? "").trim(),
           category: String(raw["Categoría"] ?? "").trim(),
@@ -538,7 +553,7 @@ const InventoryModule = ({
   async function importWarehouseRow(values) {
     const { packCount, unitPrice, locationId, locationName, packsPerCase, unitsPerPack, expiryDate, entryDate, ...rest } = values;
     const newProductId = await addWarehouseProduct(companyId, {
-      name: rest.name, sku: rest.sku, description: rest.description,
+      name: rest.name, sku: rest.sku, barcode: rest.barcode || generateBarcode(), description: rest.description,
       category: rest.category || null, brand: rest.brand || null,
       packName: rest.packName, packQty: rest.packQty, unitPrice: unitPrice || null,
       packsPerCase, unitsPerPack,
@@ -632,7 +647,10 @@ const InventoryModule = ({
   //                                       correspondiente (Unidad, Pack,
   //                                       Caja... cada una tiene el suyo).
   const handleBarcodeScan = (code) => {
-    if (scannerTarget && typeof scannerTarget === "object") {
+    if (scannerTarget === "whNew") {
+      // Producto nuevo de Almacén: un solo código de barras por producto.
+      setNewProd(p => ({ ...p, whBarcode: code }));
+    } else if (scannerTarget && typeof scannerTarget === "object") {
       const { form, index } = scannerTarget;
       const setter = form === "edit" ? setEditForm : setNewProd;
       setter(p => ({
@@ -666,6 +684,11 @@ const InventoryModule = ({
       } else if (!newProd.whPackCount || Number(newProd.whPackCount) <= 0) {
         setSaveError("Indica la cantidad de Kg (stock inicial)."); return;
       }
+      const whBarcode = String(newProd.whBarcode || "").trim();
+      if (whBarcode && warehouseProducts.some(p => String(p.barcode || "").trim() === whBarcode)) {
+        setSaveError(`El código de barras "${whBarcode}" ya está asignado a otro producto de Almacén.`);
+        return;
+      }
       setSaving(true); setSaveError("");
       try {
         // Por Peso: no hay jerarquía Caja→Packs→Unidades — 1 "Kg" es la
@@ -679,6 +702,7 @@ const InventoryModule = ({
         const newWhProductId = await addWarehouseProduct(companyId, {
           name: newProd.name,
           sku: newProd.sku || nextWhSku,
+          barcode: whBarcode || generateBarcode(),
           description: newProd.description || "",
           category: newProd.category || null, brand: newProd.brand || null,
           packName,
@@ -709,7 +733,7 @@ const InventoryModule = ({
         });
         setShowNewProd(false);
         setNewProd(p => ({
-          ...p, name: "", sku: nextWhSku, description: "", category: "", brand: "",
+          ...p, name: "", sku: nextWhSku, whBarcode: "", description: "", category: "", brand: "",
           whMode: "packs", whUnitType: "unidad", whPackName: "Caja", whPacksPerCase: "", whUnitsPerPack: "", whUnitPrice: "", whPackCount: "", whLocationId: "",
           expiryLots: [],
         }));
@@ -1449,8 +1473,8 @@ const InventoryModule = ({
                 <>
                   {/* Producto de ALMACÉN — catálogo independiente: solo
                       identificador de empaque, precio por empaque,
-                      descripción y ubicación. Sin precio de venta/costo por
-                      unidad ni código de barras (eso es propio de tienda). */}
+                      descripción, código de barras y ubicación. Sin precio de
+                      venta/costo por unidad (eso es propio de tienda). */}
                   {locations.length === 0 ? (
                     <p className="text-xs text-amber-400/90 bg-amber-500/10 border border-amber-500/30 px-3 py-2 rounded-lg">
                       Todavía no tienes ninguna ubicación creada en Almacén → Mapa. Crea una primero para poder registrar productos ahí.
@@ -1476,6 +1500,24 @@ const InventoryModule = ({
                         <label className="text-xs text-slate-400 mb-1 block">Marca <span className="text-slate-500 normal-case font-normal">(opcional)</span></label>
                         <input type="text" value={newProd.brand} onChange={e => setNewProd(p => ({ ...p, brand: e.target.value }))} placeholder="Ej: Coca-Cola"
                           className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500 transition-colors" />
+                      </div>
+                      {/* Código de barras del producto de Almacén — se escribe,
+                          se escanea con la cámara, o con un lector USB/Bluetooth
+                          (que "teclea" el código en este mismo campo). Vacío =
+                          se genera uno automático al guardar. */}
+                      <div className="col-span-2">
+                        <label className="text-xs text-slate-400 mb-1 block">Código de barras <span className="text-slate-500 normal-case font-normal">(escanea o déjalo vacío para generarlo)</span></label>
+                        <div className="flex gap-2">
+                          <input type="text" value={newProd.whBarcode}
+                            onChange={e => setNewProd(p => ({ ...p, whBarcode: e.target.value }))}
+                            onKeyDown={e => { if (e.key === "Enter") e.preventDefault(); }}
+                            placeholder="Auto"
+                            className="w-full min-w-0 px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-200 font-mono placeholder-slate-500 focus:outline-none focus:border-amber-500 transition-colors" />
+                          <button type="button" onClick={() => setScannerTarget("whNew")} title="Escanear con la cámara" aria-label="Escanear código de barras"
+                            className="shrink-0 px-3 py-2 bg-slate-700 hover:bg-slate-600 border border-slate-600 text-slate-300 rounded-lg transition-colors">
+                            <ScanBarcode size={15} />
+                          </button>
+                        </div>
                       </div>
                       {/* ¿Cómo se vende? — "peso" es para granel que se pesa
                           en una balanza (arroz, azúcar a granel...): no
