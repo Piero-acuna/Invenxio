@@ -13,8 +13,9 @@ import {
   Crown, Shield, RefreshCw, AlertCircle, CheckCircle, CheckCircle2, CreditCard,
   Power, PowerOff, ChevronDown, Settings2, Save, Receipt, Building2,
   Package, BarChart2, Warehouse, Truck, Sliders, Zap, Globe, Loader2,
-  ScanBarcode,
+  ScanBarcode, LifeBuoy, MessageCircle, Instagram, Copy, ExternalLink,
 } from "lucide-react";
+import { SUPPORT, supportLinks } from "../config/support";
 import { PERMISSION_GROUPS, defaultPermissions, getEffectivePermissions } from "../config/permissions";
 import { COUNTRIES, getCountryConfig } from "../config/countryConfig";
 import { logAndGetErrorMessage } from "../utils/errors";
@@ -214,6 +215,10 @@ export default function RolePanel({
               >
                 <ScanBarcode size={13} /> Dispositivos
               </button>
+              <button onClick={() => setTab("soporte")}
+                className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 text-xs font-semibold transition-colors ${tab === "soporte" ? "text-amber-400 border-b-2 border-amber-400" : "text-slate-500 hover:text-slate-300"}`}>
+                <LifeBuoy size={13} /> Soporte
+              </button>
               <button onClick={() => setOpen(false)} aria-label="Cerrar" className="px-3 text-slate-500 hover:text-slate-300"><X size={14} /></button>
             </div>
 
@@ -241,6 +246,7 @@ export default function RolePanel({
               {tab === "facturacion" && userProfile?.role === "owner" && (
                 <BillingTab billing={billing} onSave={onSaveBilling} />
               )}
+              {tab === "soporte" && <SupportTab />}
             </div>
           </div>
         </div>,
@@ -248,6 +254,68 @@ export default function RolePanel({
       )}
 
       {showDevices && <DeviceSettingsModal onClose={() => setShowDevices(false)} />}
+    </div>
+  );
+}
+
+// ── Pestaña: Soporte (contacto directo) ──────────────────────────────────────
+function SupportTab() {
+  const [copied, setCopied] = useState(null);
+
+  async function copy(key, text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(key);
+      setTimeout(() => setCopied(c => (c === key ? null : c)), 1500);
+    } catch { /* portapapeles no disponible: se ignora */ }
+  }
+
+  const channels = [
+    {
+      key: "whatsapp", label: "WhatsApp", value: `+${SUPPORT.whatsappCountryCode} ${SUPPORT.whatsapp}`,
+      copyValue: SUPPORT.whatsapp, href: supportLinks.whatsapp, Icon: MessageCircle,
+      color: "text-emerald-400 bg-emerald-500/10 border-emerald-500/30",
+    },
+    {
+      key: "email", label: "Correo", value: SUPPORT.email,
+      copyValue: SUPPORT.email, href: supportLinks.email, Icon: Mail,
+      color: "text-sky-400 bg-sky-500/10 border-sky-500/30",
+    },
+    {
+      key: "instagram", label: "Instagram", value: `@${SUPPORT.instagram}`,
+      copyValue: SUPPORT.instagram, href: supportLinks.instagram, Icon: Instagram,
+      color: "text-pink-400 bg-pink-500/10 border-pink-500/30",
+    },
+  ];
+
+  return (
+    <div className="space-y-3">
+      <div>
+        <p className="text-sm font-semibold text-slate-100 flex items-center gap-1.5">
+          <LifeBuoy size={14} className="text-amber-400" /> ¿Necesitas ayuda?
+        </p>
+        <p className="text-xs text-slate-500 mt-0.5">Escríbenos por el canal que prefieras.</p>
+      </div>
+
+      {channels.map(({ key, label, value, copyValue, href, Icon, color }) => (
+        <div key={key} className="flex items-center gap-3 p-3 rounded-lg bg-slate-800/60 border border-slate-700/60">
+          <div className={`w-9 h-9 rounded-lg border flex items-center justify-center flex-shrink-0 ${color}`}>
+            <Icon size={16} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-[10px] text-slate-500 uppercase tracking-wider">{label}</p>
+            <p className="text-sm text-slate-200 truncate">{value}</p>
+          </div>
+          <button type="button" onClick={() => copy(key, copyValue)} title="Copiar"
+            className="p-1.5 rounded-md text-slate-500 hover:text-amber-400 hover:bg-slate-700/60 transition-colors">
+            {copied === key ? <CheckCircle2 size={14} className="text-emerald-400" /> : <Copy size={14} />}
+          </button>
+          <a href={href} target="_blank" rel="noopener noreferrer" title={`Abrir ${label}`}
+            className="p-1.5 rounded-md text-slate-500 hover:text-amber-400 hover:bg-slate-700/60 transition-colors">
+            <ExternalLink size={14} />
+          </a>
+        </div>
+      ))}
     </div>
   );
 }
