@@ -62,6 +62,7 @@ export {
 export {
   addProduct,
   updateProduct,
+  updateProductChecked,
   deleteProduct,
   adjustProductStock,
   subscribeToProductHistory,
@@ -78,6 +79,7 @@ export {
   recordPurchase,
   recordWarehousePurchase,
   recordSale,
+  getProductSalesRanking,
 } from "./firestore/transactions";
 
 export {

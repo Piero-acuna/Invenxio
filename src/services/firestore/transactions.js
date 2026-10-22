@@ -115,3 +115,19 @@ export async function recordSale(companyId, { cartItems, userName, clientName = 
   assertNoError(error, "recordSale");
   return data; // array de ids de transacción creadas
 }
+
+/**
+ * Ranking de productos vendidos en un rango de fechas (ver
+ * 0036_product_sales_ranking.sql). `from` / `to` son "AAAA-MM-DD" locales,
+ * inclusivos; null = sin límite. Devuelve [{ key, name, sku, qty, total }]
+ * ordenado de más a menos vendido.
+ */
+export async function getProductSalesRanking(companyId, from = null, to = null) {
+  const { data, error } = await supabase.rpc("product_sales_ranking", {
+    p_company: companyId,
+    p_from: from || null,
+    p_to: to || null,
+  });
+  assertNoError(error, "getProductSalesRanking");
+  return (data || []).map(r => ({ ...r, qty: Number(r.qty) || 0, total: Number(r.total) || 0 }));
+}

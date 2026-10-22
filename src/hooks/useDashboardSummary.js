@@ -21,7 +21,7 @@
 // Inventario) siga funcionando normal.
 // ─────────────────────────────────────────────────────────────────────────────
 import { useState, useEffect } from "react";
-import { getDashboardTransactionsSummary } from "../services/firestore/transactions";
+import { getDashboardTransactionsSummary, getProductSalesRanking } from "../services/firestore/transactions";
 import { supabase, uniqueChannelName, subscribeToChannel } from "../services/firestore/shared";
 import { logError } from "../utils/logger";
 
@@ -85,4 +85,30 @@ export function useDashboardTransactionsSummary(companyId) {
   }, [companyId]);
 
   return [summary, loading];
+}
+
+/**
+ * Ranking de productos vendidos entre `from` y `to` (AAAA-MM-DD, null = sin
+ * límite). `refreshKey` es cualquier valor que cambie cuando entran ventas
+ * nuevas (el Dashboard le pasa su resumen en tiempo real) para re-consultar.
+ * Igual que el hook de arriba: un error NUNCA tumba el Dashboard — se loguea
+ * y se devuelve `error` para que el panel lo muestre.
+ */
+export function useProductSalesRanking(companyId, from, to, refreshKey) {
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    if (!companyId) { setLoading(false); return; }
+    let cancelled = false;
+    setLoading(true);
+    getProductSalesRanking(companyId, from, to)
+      .then(data => { if (!cancelled) { setRows(data); setError(false); } })
+      .catch(err => { logError("[useProductSalesRanking]", err); if (!cancelled) { setRows([]); setError(true); } })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [companyId, from, to, refreshKey]);
+
+  return [rows, loading, error];
 }

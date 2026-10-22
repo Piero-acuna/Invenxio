@@ -23,6 +23,25 @@ export async function updateProduct(companyId, productId, data) {
   assertNoError(error, "updateProduct");
 }
 
+/**
+ * Igual que updateProduct, pero LANZA si no se actualizó ninguna fila. Con RLS,
+ * un UPDATE sin permiso (o de un producto ya borrado) no da error: simplemente
+ * afecta 0 filas — y la UI mostraría "guardado" sin que nada cambiara. Usar
+ * donde el usuario espera confirmación real (ej. edición rápida del Dashboard).
+ */
+export async function updateProductChecked(companyId, productId, data) {
+  const { data: rows, error } = await supabase
+    .from("products")
+    .update(paramsToSnake(data))
+    .eq("id", productId)
+    .eq("company_id", companyId)
+    .select("id");
+  assertNoError(error, "updateProductChecked");
+  if (!rows || rows.length === 0) {
+    throw new Error("No se pudo guardar: el producto no existe o no tienes permiso para editarlo.");
+  }
+}
+
 export async function deleteProduct(companyId, productId) {
   const { error } = await supabase.from("products").delete().eq("id", productId).eq("company_id", companyId);
   assertNoError(error, "deleteProduct");
