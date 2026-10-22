@@ -76,14 +76,14 @@ test("Mis Productos: editar → escanear cámara rellena el campo y guarda barco
   globalThis.__nextScan = "5901234123457";
   fireEvent.click(screen.getByLabelText("Escanear código de barras")); fireEvent.click(screen.getByText("simular-lectura"));
   assert.equal(screen.getByPlaceholderText(/Escribe, escanea/).value, "5901234123457");
-  fireEvent.click(screen.getByText("Guardar cambios"));
+  fireEvent.click(screen.getByText("Guardar cambios")); await screen.findByRole("alertdialog"); fireEvent.click(screen.getByText("Sí, guardar"));
   await waitFor(() => assert.equal(globalThis.__calls.update.length, 1));
   assert.equal(globalThis.__calls.update[0].data.barcode, "5901234123457");
 });
 test("Mis Productos: producto sin código → al guardar vacío se autogenera (INV#########)", async () => {
   prod(); globalThis.__calls.update.length = 0;
   fireEvent.click(screen.getAllByLabelText("Editar producto")[2]);
-  fireEvent.click(screen.getByText("Guardar cambios"));
+  fireEvent.click(screen.getByText("Guardar cambios")); await screen.findByRole("alertdialog"); fireEvent.click(screen.getByText("Sí, guardar"));
   await waitFor(() => assert.equal(globalThis.__calls.update.length, 1));
   assert.match(globalThis.__calls.update[0].data.barcode, /^INV\d{9}$/);
 });

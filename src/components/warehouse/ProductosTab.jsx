@@ -12,23 +12,26 @@
 import { useState, useMemo } from "react";
 import {
   X, Edit3, Trash2, Search, RefreshCw, CheckCircle, MapPin, Boxes, Plus, Info,
-  ChevronDown, ChevronsDownUp, ChevronsUpDown,
+  ChevronDown, ChevronsDownUp, ChevronsUpDown, ScanBarcode,
 } from "lucide-react";
 import { updateWarehouseProduct, deleteWarehouseProduct, addWarehouseMovement, syncExpiryLots } from "../../services/firestoreService";
 import { logAndGetErrorMessage } from "../../utils/errors";
 import { calcUnitsPerCase } from "../../utils/packaging";
 import { EmptyState } from "../shared/StatusUI";
 import AddStockModal from "./AddStockModal";
+import ConfirmDialog from "../shared/ConfirmDialog";
 import { useAuth } from "../../contexts/AuthContext";
 import { formatMoney } from "../../utils/currency";
 import { getExpirySummary, getExpiryLabel, getExpiryBadgeClass, groupLotsByProduct } from "../../utils/expiry";
 import ExpiryLotsEditor from "../shared/ExpiryLotsEditor";
+import { BarcodeDisplay, BarcodeScanner } from "../BarcodeUI";
+import { generateBarcode } from "../../lib/barcode";
 
 export default function ProductosTab({ warehouseProducts, stockByProduct, locations, userName, companyId, expiryLots = [] }) {
   const { companyCurrency } = useAuth();
   const currencySymbol = companyCurrency.currencySymbol;
   const lotsByProduct = useMemo(() => groupLotsByProduct(expiryLots, "almacen"), [expiryLots]);
-  const EMPTY_FORM = { name: "", sku: "", description: "", category: "", brand: "", packName: "", unitType: "unidad", whMode: "packs", packsPerCase: "", unitsPerPack: "", unitPrice: "", expiryLots: [] };
+  const EMPTY_FORM = { name: "", sku: "", barcode: "", description: "", category: "", brand: "", packName: "", unitType: "unidad", whMode: "packs", packsPerCase: "", unitsPerPack: "", unitPrice: "", expiryLots: [] };
   const [showForm, setShowForm] = useState(false);
   const [editItem, setEditItem] = useState(null);
   const [form,     setForm]     = useState(EMPTY_FORM);
@@ -38,6 +41,7 @@ export default function ProductosTab({ warehouseProducts, stockByProduct, locati
   const [saving,   setSaving]   = useState(false);
   const [error,    setError]    = useState("");
   const [search,   setSearch]   = useState("");
+  const [scanning, setScanning] = useState(false); // cámara abierta para el código de barras del editor
   const [stockFor, setStockFor] = useState(null); // producto para el que se abrió "Agregar Stock"
   // Cambiar de ubicación (dentro del panel de Editar) — mueve TODO el stock
   // de una ubicación a otra reutilizando el mismo mecanismo de "Traslado"
@@ -59,7 +63,7 @@ export default function ProductosTab({ warehouseProducts, stockByProduct, locati
     const packsPerCase = p.packsPerCase ?? 1;
     const currentLots = (lotsByProduct[p.id] || []).map(l => ({ id: l.id, entryDate: l.entryDate || "", expiryDate: l.expiryDate || "", qty: l.qty ?? "" }));
     setForm({
-      ...EMPTY_FORM, name: p.name || "", sku: p.sku || "", description: p.description || "",
+      ...EMPTY_FORM, name: p.name || "", sku: p.sku || "", barcode: p.barcode || "", description: p.description || "",
       category: p.category || "", brand: p.brand || "",
       packName: p.packName || "",
       unitType: p.unitType || "unidad",
@@ -83,17 +87,38 @@ export default function ProductosTab({ warehouseProducts, stockByProduct, locati
     setError(""); setShowForm(true);
   }
 
-  async function handleSave() {
-    if (!form.name.trim())              { setError("El nombre es obligatorio."); return; }
+  // Devuelve el mensaje de validación ("" si todo está bien). Se evalúa ANTES de
+  // pedir confirmación, para no hacer confirmar un guardado que no va a ocurrir.
+  function validationMessage() {
+    if (!form.name.trim()) return "El nombre es obligatorio.";
     const isPeso = form.unitType === "peso";
     if (!isPeso) {
-      if (!form.packName.trim())          { setError('Indica el nombre de la unidad mayorista (ej: "Caja").'); return; }
-      if (form.whMode === "packs" && (!form.packsPerCase || Number(form.packsPerCase) <= 0)) { setError(`Indica cuántos packs trae la ${form.packName || "Caja"}.`); return; }
+      if (!form.packName.trim()) return 'Indica el nombre de la unidad mayorista (ej: "Caja").';
+      if (form.whMode === "packs" && (!form.packsPerCase || Number(form.packsPerCase) <= 0)) return `Indica cuántos packs trae la ${form.packName || "Caja"}.`;
       if (!form.unitsPerPack || Number(form.unitsPerPack) <= 0) {
-        setError(form.whMode === "packs" ? "Indica cuántas unidades trae cada pack." : `Indica cuántas unidades trae la ${form.packName || "Caja"}.`);
-        return;
+        return form.whMode === "packs" ? "Indica cuántas unidades trae cada pack." : `Indica cuántas unidades trae la ${form.packName || "Caja"}.`;
       }
     }
+    const barcode = form.barcode.trim();
+    if (barcode && warehouseProducts.some(w => w.id !== editItem.id && String(w.barcode || "").trim() === barcode)) {
+      return `El código de barras "${barcode}" ya está asignado a otro producto de almacén.`;
+    }
+    return "";
+  }
+
+  // Guardar cambios pide confirmación (ver <ConfirmDialog> al final).
+  const [confirmName, setConfirmName] = useState(null); // nombre fijado al abrir el diálogo
+  function requestSave() {
+    const msg = validationMessage();
+    if (msg) { setError(msg); return; }
+    setError(""); setConfirmName(form.name.trim());
+  }
+
+  async function handleSave() {
+    const msg = validationMessage();
+    if (msg) { setError(msg); return; }
+    const isPeso = form.unitType === "peso";
+    const barcode = form.barcode.trim();
     setError(""); setSaving(true);
     try {
       const packName = isPeso ? "Kg" : form.packName.trim();
@@ -102,6 +127,7 @@ export default function ProductosTab({ warehouseProducts, stockByProduct, locati
       const payload = {
         name: form.name.trim(),
         sku: form.sku.trim(),
+        barcode: barcode || editItem.barcode || generateBarcode(),
         description: form.description.trim(),
         category: form.category.trim() || null,
         brand: form.brand.trim() || null,
@@ -155,7 +181,7 @@ export default function ProductosTab({ warehouseProducts, stockByProduct, locati
   }
 
   const filtered = warehouseProducts.filter(p =>
-    p.name?.toLowerCase().includes(search.toLowerCase()) || p.sku?.toLowerCase().includes(search.toLowerCase())
+    p.name?.toLowerCase().includes(search.toLowerCase()) || p.sku?.toLowerCase().includes(search.toLowerCase()) || String(p.barcode || "").includes(search.trim())
   );
 
   return (
@@ -170,7 +196,7 @@ export default function ProductosTab({ warehouseProducts, stockByProduct, locati
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative flex-1 min-w-36">
           <Search size={12} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar…"
+          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar por nombre, código o código de barras…"
             className="w-full pl-8 pr-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500 transition-colors" />
         </div>
         {filtered.length > 0 && (() => {
@@ -202,6 +228,17 @@ export default function ProductosTab({ warehouseProducts, stockByProduct, locati
               <label className="text-[10px] text-slate-500 uppercase tracking-wider mb-1 block">Código</label>
               <input value={form.sku} onChange={e => setF("sku", e.target.value)} placeholder="Opcional"
                 className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-xs text-slate-200 placeholder-slate-600 focus:outline-none focus:border-amber-500 transition-colors"/>
+            </div>
+            <div className="col-span-2">
+              <label className="text-[10px] text-slate-500 uppercase tracking-wider mb-1 block">Código de barras</label>
+              <div className="flex gap-2">
+                <input value={form.barcode} onChange={e => setF("barcode", e.target.value)} onKeyDown={e => { if (e.key === "Enter") e.preventDefault(); }} placeholder="Escribe, escanea o deja vacío para generarlo"
+                  className="w-full min-w-0 px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-xs text-slate-200 font-mono placeholder-slate-600 focus:outline-none focus:border-amber-500 transition-colors"/>
+                <button type="button" onClick={() => setScanning(true)} title="Escanear con la cámara" aria-label="Escanear código de barras"
+                  className="shrink-0 px-3 py-2 bg-slate-700 hover:bg-slate-600 border border-slate-600 text-slate-300 rounded-lg transition-colors">
+                  <ScanBarcode size={14}/>
+                </button>
+              </div>
             </div>
             <div>
               <label className="text-[10px] text-slate-500 uppercase tracking-wider mb-1 block">Categoría <span className="normal-case font-normal">(opcional)</span></label>
@@ -349,7 +386,7 @@ export default function ProductosTab({ warehouseProducts, stockByProduct, locati
 
           <div className="flex gap-2">
             <button onClick={() => { setShowForm(false); setEditItem(null); }} className="flex-1 py-2 text-xs border border-slate-700 text-slate-400 rounded-lg hover:border-slate-600 transition-colors">Cancelar</button>
-            <button onClick={handleSave} disabled={saving}
+            <button onClick={requestSave} disabled={saving}
               className="flex-1 py-2 text-xs bg-amber-500 hover:bg-amber-400 disabled:bg-slate-700 text-slate-900 disabled:text-slate-500 font-semibold rounded-lg transition-colors flex items-center justify-center gap-1">
               {saving ? <RefreshCw size={12} className="animate-spin"/> : <CheckCircle size={12}/>}
               Guardar cambios
@@ -407,6 +444,12 @@ export default function ProductosTab({ warehouseProducts, stockByProduct, locati
                       {Number(p.unitPrice) > 0 ? ` · ${formatMoney(p.unitPrice, currencySymbol)} ${p.unitType === "peso" ? "por Kg" : `por ${p.packName}`}` : ""}
                     </p>
                     {p.description && <p className="text-[11px] text-slate-500 line-clamp-2">{p.description}</p>}
+                    {p.barcode && (
+                      <div className="border-t border-slate-700/50 pt-2">
+                        <p className="text-[10px] text-slate-500 uppercase tracking-wider mb-1 flex items-center gap-1"><ScanBarcode size={10} className="text-amber-400"/>Código de barras</p>
+                        <BarcodeDisplay value={p.barcode} showDownload productName={p.name} height={60} />
+                      </div>
+                    )}
                     {lots.length > 0 && (
                       <p className="text-[10px] text-slate-500 font-mono">
                         {lots.length === 1
@@ -438,6 +481,22 @@ export default function ProductosTab({ warehouseProducts, stockByProduct, locati
           })}
         </div>
       )}
+
+      {scanning && (
+        <BarcodeScanner
+          onDetected={code => { setF("barcode", code); setScanning(false); }}
+          onClose={() => setScanning(false)}
+        />
+      )}
+
+      <ConfirmDialog
+        open={confirmName !== null}
+        title="Guardar cambios"
+        message={`¿Guardar los cambios de "${confirmName}"?`}
+        confirmLabel="Sí, guardar"
+        onConfirm={handleSave}
+        onClose={() => setConfirmName(null)}
+      />
 
       {stockFor && (
         <AddStockModal product={stockFor} locations={locations} companyId={companyId} userName={userName} onClose={() => setStockFor(null)} />
