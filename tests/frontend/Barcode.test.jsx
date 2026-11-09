@@ -16,23 +16,23 @@ const store = [{ id: "s1", name: "Coca Cola 500ml", sku: "A1", barcode: "111", p
 const mov = () => render(<MovimientoTab locations={[{ id: "l1", name: "Zona A" }, { id: "l2", name: "Zona B" }]} warehouseProducts={wh} storeProducts={store} companyId="c" userName="u" stockByProduct={{}} expiryLots={[]} />);
 const box = () => screen.getByPlaceholderText(/Buscar por nombre, SKU o escanear/);
 
-test("Movimiento: lector USB (código exacto + Enter) selecciona el producto", { skip: "PENDIENTE: búsqueda/escaneo de código en Movimiento de almacén aún no implementado en la UI" }, async () => {
+test("Movimiento: lector USB (código exacto + Enter) selecciona el producto", async () => {
   mov(); fireEvent.change(box(), { target: { value: "7750182000011" } });
   fireEvent.keyDown(box(), { key: "Enter" });
   await waitFor(() => assert.ok(screen.getAllByText("Coca Cola 500ml").length >= 1));
   assert.ok(screen.getByLabelText("Quitar producto seleccionado"));
   assert.ok(screen.getByText(/Stock total/));
 });
-test("Movimiento: código desconocido muestra aviso y no selecciona", { skip: "PENDIENTE: búsqueda/escaneo de código en Movimiento de almacén aún no implementado en la UI" }, async () => {
+test("Movimiento: código desconocido muestra aviso y no selecciona", async () => {
   mov(); fireEvent.change(box(), { target: { value: "999999" } }); fireEvent.keyDown(box(), { key: "Enter" });
   await waitFor(() => assert.ok(screen.getByText(/No hay ningún producto de almacén con el código "999999"/)));
   assert.equal(screen.queryByLabelText("Quitar producto seleccionado"), null);
 });
-test("Movimiento: búsqueda parcial por código de barras lista el producto con su código", { skip: "PENDIENTE: búsqueda/escaneo de código en Movimiento de almacén aún no implementado en la UI" }, async () => {
+test("Movimiento: búsqueda parcial por código de barras lista el producto con su código", async () => {
   mov(); fireEvent.change(box(), { target: { value: "INV0000" } });
   await waitFor(() => assert.ok(screen.getByText(/002 · INV000000123/)));
 });
-test("Movimiento: botón de cámara → lectura selecciona producto; producto sin código no estorba", { skip: "PENDIENTE: búsqueda/escaneo de código en Movimiento de almacén aún no implementado en la UI" }, async () => {
+test("Movimiento: botón de cámara → lectura selecciona producto; producto sin código no estorba", async () => {
   mov(); globalThis.__nextScan = "INV000000123";
   fireEvent.click(screen.getByLabelText("Escanear código de barras del producto de almacén"));
   fireEvent.click(screen.getByText("simular-lectura"));
@@ -40,12 +40,12 @@ test("Movimiento: botón de cámara → lectura selecciona producto; producto si
   assert.equal(screen.queryByTestId("scanner"), null);
   assert.ok(screen.getAllByText("Arroz Extra").length >= 1);
 });
-test("Movimiento (Enviar a Tienda): escanear producto de almacén autoempareja tienda por código de presentación", { skip: "PENDIENTE: búsqueda/escaneo de código en Movimiento de almacén aún no implementado en la UI" }, async () => {
+test("Movimiento (Enviar a Tienda): escanear producto de almacén autoempareja tienda por código de presentación", async () => {
   mov(); fireEvent.click(screen.getByText(/Enviar a Tienda/));
   fireEvent.change(box(), { target: { value: "7750182000011" } }); fireEvent.keyDown(box(), { key: "Enter" });
   await waitFor(() => assert.ok(screen.getByText(/Stock tienda: 4/)));
 });
-test("Movimiento (Enviar a Tienda): cámara en el campo de tienda con código de la 2ª presentación", { skip: "PENDIENTE: búsqueda/escaneo de código en Movimiento de almacén aún no implementado en la UI" }, async () => {
+test("Movimiento (Enviar a Tienda): cámara en el campo de tienda con código de la 2ª presentación", async () => {
   mov(); fireEvent.click(screen.getByText(/Enviar a Tienda/));
   globalThis.__nextScan = "7750182000028";
   fireEvent.click(screen.getByLabelText("Escanear código de barras del producto de tienda"));

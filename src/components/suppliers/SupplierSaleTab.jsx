@@ -5,7 +5,7 @@
 // presentación puro — el estado del formulario y los handlers viven en
 // SuppliersModule.
 // ─────────────────────────────────────────────────────────────────────────────
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import {
   X, Package, AlertTriangle, CheckCircle, Send, Calendar, Tag,
   Loader2, Receipt, TrendingUp, Clock, FileSpreadsheet,
@@ -14,6 +14,7 @@ import { StatusBadge, Spinner } from "../shared/StatusUI";
 import { useAuth } from "../../contexts/AuthContext";
 import { formatMoney } from "../../utils/currency";
 import { useDropdownPlacement } from "../../hooks/useDropdownPlacement";
+import ConfirmDialog from "../shared/ConfirmDialog";
 
 export default function SupplierSaleTab({
   suppliers, warehouseLocations, stockByProduct,
@@ -24,6 +25,10 @@ export default function SupplierSaleTab({
 }) {
   const { companyCurrency } = useAuth();
   const currencySymbol = companyCurrency.currencySymbol;
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const saleTotal = Number(ssForm.qty || 0) * Number(ssForm.unitPrice || 0);
+  // Sin permiso de finanzas el resumen no muestra montos.
+  const confirmMessage = `¿Registrar la venta de ${ssForm.qty} ${ssForm.product?.packName || "empaque(s)"} de "${ssForm.product?.name || ""}" a ${ssForm.supplier}${canViewFinance ? ` por ${formatMoney(saleTotal, currencySymbol)}` : ""}${ssForm.status === "Pendiente" ? " (queda pendiente de entrega)" : ""}?`;
   const productAnchorRef = useRef(null);
   const productDropdown = useDropdownPlacement(productAnchorRef, ssFiltered.length > 0 && !ssForm.product);
   return (
@@ -151,7 +156,7 @@ export default function SupplierSaleTab({
             {ssSuccess ? (
               <div className="py-3 px-4 bg-emerald-500/20 border border-emerald-500/40 rounded-xl text-center text-emerald-400 font-semibold flex items-center justify-center gap-2"><CheckCircle size={16} />¡Guardado!</div>
             ) : (
-              <button onClick={onSubmit} disabled={!ssForm.supplier || !ssForm.product || !ssForm.locationId || !ssForm.qty || !ssForm.unitPrice || ssSaving}
+              <button onClick={() => (ssFromStock && Number(ssForm.qty) > ssFromStock.qty ? onSubmit() : setConfirmOpen(true))} disabled={!ssForm.supplier || !ssForm.product || !ssForm.locationId || !ssForm.qty || !ssForm.unitPrice || ssSaving}
                 className="w-full py-3 bg-amber-500 hover:bg-amber-400 disabled:bg-slate-700 disabled:text-slate-500 text-slate-900 font-bold rounded-xl transition-colors flex items-center justify-center gap-2">
                 {ssSaving && <Loader2 size={16} className="animate-spin" />}<Send size={16} />Registrar Venta
               </button>
@@ -232,6 +237,15 @@ export default function SupplierSaleTab({
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        title="Confirmar venta a proveedor"
+        message={confirmMessage}
+        confirmLabel="Sí, registrar venta"
+        onConfirm={async () => { await onSubmit(); }}
+        onClose={() => setConfirmOpen(false)}
+      />
     </div>
   );
 }

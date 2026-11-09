@@ -147,17 +147,23 @@ export default function ProductosTab({ warehouseProducts, stockByProduct, locati
     setSaving(false);
   }
 
-  async function handleDelete(p) {
+  const [deleteTarget, setDeleteTarget] = useState(null);   // { p, message }
+
+  // Pide confirmación (ConfirmDialog al final); el borrado real está en doDelete().
+  function handleDelete(p) {
     const rows = stockByProduct[p.id] || [];
     const totalQty = rows.reduce((sum, s) => sum + (s.qty || 0), 0);
     if (totalQty > 0) {
       const detalle = rows.filter(s => s.qty > 0).map(s => `${s.qty} en ${s.locationName || "ubicación desconocida"}`).join(", ");
       const valorPerdido = p.unitPrice ? ` (valor aprox.: ${formatMoney(totalQty * p.unitPrice, currencySymbol)})` : "";
-      if (!confirm(`"${p.name}" todavía tiene stock: ${detalle}${valorPerdido}.\n\nSi lo eliminas, ese stock desaparece del sistema (no queda como venta ni movimiento). ¿Eliminar de todas formas?`)) return;
+      setDeleteTarget({ p, message: `"${p.name}" todavía tiene stock: ${detalle}${valorPerdido}. Si lo eliminas, ese stock desaparece del sistema (no queda como venta ni movimiento). ¿Eliminar de todas formas?` });
     } else {
-      if (!confirm(`¿Eliminar "${p.name}" del catálogo de almacén?`)) return;
+      setDeleteTarget({ p, message: `¿Eliminar "${p.name}" del catálogo de almacén?` });
     }
-    try { await deleteWarehouseProduct(companyId, p.id); } catch (e) { alert(logAndGetErrorMessage(e, "Error al eliminar producto de almacén:", "No se pudo eliminar el producto.")); }
+  }
+  async function doDelete() {
+    try { await deleteWarehouseProduct(companyId, deleteTarget.p.id); }
+    catch (e) { throw new Error(logAndGetErrorMessage(e, "Error al eliminar producto de almacén:", "No se pudo eliminar el producto.")); }
   }
 
   async function handleMoveLocation(p, stockRow) {
@@ -488,6 +494,17 @@ export default function ProductosTab({ warehouseProducts, stockByProduct, locati
           onClose={() => setScanning(false)}
         />
       )}
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="Eliminar producto"
+        message={deleteTarget?.message || ""}
+        confirmLabel="Sí, eliminar"
+        loadingLabel="Eliminando…"
+        destructive
+        onConfirm={doDelete}
+        onClose={() => setDeleteTarget(null)}
+      />
 
       <ConfirmDialog
         open={confirmName !== null}

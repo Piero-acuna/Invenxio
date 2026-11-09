@@ -31,6 +31,7 @@ const ITEM_TYPES = ["producto", "servicio"];
 const CURRENCIES = ["PEN", "USD"];
 const CHANNELS = ["email", "domicilio"];
 const GLOBAL_PER_DAY = 200;
+const EMAIL_COPIES_PER_DAY = 3;   // copias por DESTINATARIO: evita usar el formulario para llenar de correo a un tercero
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 const clean = (v, max) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
@@ -189,7 +190,12 @@ export function createHandler(overrides = {}) {
 
       // Copia al consumidor (+ aviso al proveedor). Un fallo de correo NO invalida el reclamo ya registrado.
       const html = buildCopyHtml(c, v);
-      const emailed = await d.sendEmail({ to: v.email, subject: `Hoja de Reclamación N.° ${c.number} — ${LEGAL.brand}`, html });
+      // El reclamo SIEMPRE se registra; lo que se limita es el correo saliente a una misma dirección.
+      const mailKey = "complaints:mail:" + createHash("sha256").update(v.email).digest("hex").slice(0, 32);
+      const { data: m, error: mErr } = await admin.rpc("rate_limit_hit", { p_key: mailKey, p_max: EMAIL_COPIES_PER_DAY, p_window_seconds: 86_400 });
+      const mailBlocked = !mErr && m?.limited === true;
+      if (mailBlocked) d.log.warn("libro-reclamaciones: tope de copias por destinatario", { number: c.number });
+      const emailed = mailBlocked ? false : await d.sendEmail({ to: v.email, subject: `Hoja de Reclamación N.° ${c.number} — ${LEGAL.brand}`, html });
       if (emailed) {
         await admin.from("complaints").update({ copy_emailed_at: new Date().toISOString() }).eq("id", c.id);
       } else {

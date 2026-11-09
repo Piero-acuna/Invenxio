@@ -9,7 +9,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { useState, useRef } from "react";
 import {
-  Warehouse, X, Package, Search, RefreshCw, CheckCircle, AlertTriangle, Store, MapPin, Calendar,
+  Warehouse, X, Package, Search, RefreshCw, CheckCircle, AlertTriangle, Store, MapPin, Calendar, ScanBarcode,
 } from "lucide-react";
 import { addWarehouseMovement, sendWarehouseToInventory } from "../../services/firestoreService";
 import { logAndGetErrorMessage } from "../../utils/errors";
@@ -17,6 +17,16 @@ import { TYPE_CFG, SELECTABLE_MOVEMENT_TYPES } from "./constants";
 import { calcUnitsFromPacks } from "../../utils/packaging";
 import { groupLotsByProduct, getExpiryStatus, getExpiryBadgeClass } from "../../utils/expiry";
 import { useDropdownPlacement } from "../../hooks/useDropdownPlacement";
+import ConfirmDialog from "../shared/ConfirmDialog";
+import { BarcodeScanner } from "../BarcodeUI";
+
+// Coincidencia EXACTA por código: código de barras o SKU (nunca con valores vacíos/null).
+const norm = v => String(v ?? "").trim();
+const sameCode = (a, b) => norm(a) !== "" && norm(a).toLowerCase() === norm(b).toLowerCase();
+const matchWarehouseCode = (p, code) => sameCode(p.barcode, code) || sameCode(p.sku, code);
+// En tienda el código puede estar en el producto o en cualquiera de sus presentaciones (Pack, Caja…).
+const matchStoreCode = (p, code) =>
+  matchWarehouseCode(p, code) || (p.presentations || []).some(x => sameCode(x?.barcode, code));
 
 export default function MovimientoTab({ locations, warehouseProducts, storeProducts, companyId, userName, stockByProduct, expiryLots = [] }) {
   const EMPTY = {
@@ -29,6 +39,9 @@ export default function MovimientoTab({ locations, warehouseProducts, storeProdu
   const [saving,  setSaving]  = useState(false);
   const [success, setSuccess] = useState(false);
   const [error,   setError]   = useState("");
+  const [scanTarget, setScanTarget]   = useState(null);   // "product" | "store" | null (cámara abierta)
+  const [codeNotice, setCodeNotice]   = useState("");     // aviso "código sin producto"
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const isEnvio = form.type === "envio_inventario";
   const packName = form.product?.packName || "empaque";
@@ -37,14 +50,14 @@ export default function MovimientoTab({ locations, warehouseProducts, storeProdu
   // Buscador de producto — SIEMPRE contra el catálogo propio del almacén,
   // nunca contra el catálogo de la tienda.
   const filtered = form.productSearch && !form.product
-    ? warehouseProducts.filter(p => p.name?.toLowerCase().includes(form.productSearch.toLowerCase()) || p.sku?.toLowerCase().includes(form.productSearch.toLowerCase()))
+    ? warehouseProducts.filter(p => { const q = form.productSearch.toLowerCase(); return p.name?.toLowerCase().includes(q) || p.sku?.toLowerCase().includes(q) || (p.barcode && String(p.barcode).toLowerCase().includes(q)); })
     : [];
   const productAnchorRef = useRef(null);
   const productDropdown = useDropdownPlacement(productAnchorRef, filtered.length > 0 && !form.product);
 
   // Buscador del producto de TIENDA destino — solo aplica en "Enviar a Tienda"
   const storeFiltered = isEnvio && form.storeProductSearch && !form.storeProduct
-    ? storeProducts.filter(p => p.name?.toLowerCase().includes(form.storeProductSearch.toLowerCase()) || p.sku?.toLowerCase().includes(form.storeProductSearch.toLowerCase()))
+    ? storeProducts.filter(p => { const q = form.storeProductSearch.toLowerCase(); return p.name?.toLowerCase().includes(q) || p.sku?.toLowerCase().includes(q) || (p.barcode && String(p.barcode).toLowerCase().includes(q)) || (p.presentations || []).some(x => x?.barcode && String(x.barcode).toLowerCase().includes(q)); })
     : [];
   const storeAnchorRef = useRef(null);
   const storeDropdown = useDropdownPlacement(storeAnchorRef, storeFiltered.length > 0 && !form.storeProduct);
@@ -82,7 +95,48 @@ export default function MovimientoTab({ locations, warehouseProducts, storeProdu
 
   function setF(key, val) { setForm(f => ({ ...f, [key]: val })); }
 
-  async function handleSubmit() {
+  // Selecciona un producto de almacén. En "Enviar a Tienda" intenta emparejar solo el
+  // producto de tienda: primero por código (barcode del almacén = barcode/presentación
+  // de la tienda) y, si no hay, por nombre idéntico.
+  function pickWarehouseProduct(p) {
+    setCodeNotice("");
+    setForm(f => {
+      const next = { ...f, product: p, productSearch: p.name };
+      if (f.type === "envio_inventario") {
+        const byCode = p.barcode ? storeProducts.find(sp => matchStoreCode(sp, p.barcode)) : null;
+        const byName = storeProducts.find(sp => sp.name?.trim().toLowerCase() === p.name?.trim().toLowerCase());
+        const hit = byCode || byName || null;
+        next.storeProduct = hit;
+        next.storeProductSearch = hit ? hit.name : p.name;
+      }
+      return next;
+    });
+  }
+  function pickStoreProduct(p) { setCodeNotice(""); setForm(f => ({ ...f, storeProduct: p, storeProductSearch: p.name })); }
+
+  // Código completo (lector USB: escribe el código y pulsa Enter, o cámara).
+  function resolveWarehouseCode(raw) {
+    const code = norm(raw);
+    if (!code) return;
+    const hit = warehouseProducts.find(p => matchWarehouseCode(p, code));
+    if (hit) pickWarehouseProduct(hit);
+    else setCodeNotice(`No hay ningún producto de almacén con el código "${code}".`);
+  }
+  function resolveStoreCode(raw) {
+    const code = norm(raw);
+    if (!code) return;
+    const hit = storeProducts.find(p => matchStoreCode(p, code));
+    if (hit) pickStoreProduct(hit);
+    else setCodeNotice(`No hay ningún producto de tienda con el código "${code}".`);
+  }
+  function onCameraCode(code) {
+    const target = scanTarget;
+    setScanTarget(null);
+    if (target === "store") resolveStoreCode(code); else resolveWarehouseCode(code);
+  }
+
+  // Validación (sin tocar el servidor). Si todo está bien se pide confirmación.
+  function handleSubmit() {
     setError("");
     if (!form.product) return setError("Selecciona un producto de almacén.");
     if (!packCount || packCount <= 0) return setError(`Ingresa la cantidad de ${packName} a mover.`);
@@ -91,12 +145,21 @@ export default function MovimientoTab({ locations, warehouseProducts, storeProdu
     if (form.type === "traslado" && form.fromLocationId === form.toLocationId) return setError("Origen y destino deben ser distintos.");
     if (fromStock && packCount > fromStock.qty) return setError(`Solo hay ${fromStock.qty} ${packName} disponibles en esa ubicación.`);
     if (isEnvio && !form.storeProduct) return setError("Selecciona a qué producto de la tienda se envía.");
+    setConfirmOpen(true);
+  }
 
+  const fromLocName = locations.find(l => l.id === form.fromLocationId)?.name || "";
+  const toLocName   = locations.find(l => l.id === form.toLocationId)?.name || "";
+  const confirmMessage = !form.product ? "" : isEnvio
+    ? `¿Enviar ${packCount} ${packName} de "${form.product.name}" desde ${fromLocName} a la tienda (${form.storeProduct?.name}, +${unitQty} ${form.product.unitType === "peso" ? "Kg" : "und"})?`
+    : `¿Trasladar ${packCount} ${packName} de "${form.product.name}" desde ${fromLocName} hacia ${toLocName}?`;
+
+  // Registro real. Si falla LANZA un mensaje amigable: el ConfirmDialog lo muestra y no se cierra.
+  async function doRegister() {
+    const fromLoc = locations.find(l => l.id === form.fromLocationId);
+    const toLoc   = locations.find(l => l.id === form.toLocationId);
     setSaving(true);
     try {
-      const fromLoc = locations.find(l => l.id === form.fromLocationId);
-      const toLoc   = locations.find(l => l.id === form.toLocationId);
-
       if (isEnvio) {
         await sendWarehouseToInventory(companyId, {
           warehouseProductId:   form.product.id,
@@ -127,12 +190,13 @@ export default function MovimientoTab({ locations, warehouseProducts, storeProdu
           packName: form.product.packName, packQty: form.product.packQty,
         });
       }
-      setSuccess(true);
-      setTimeout(() => { setSuccess(false); setForm(EMPTY); }, 2500);
     } catch (e) {
-      setError(logAndGetErrorMessage(e, "Error al registrar movimiento de almacén:", "Error al registrar el movimiento."));
+      throw new Error(logAndGetErrorMessage(e, "Error al registrar movimiento de almacén:", "Error al registrar el movimiento."));
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
+    setSuccess(true);
+    setTimeout(() => { setSuccess(false); setForm(EMPTY); }, 2500);
   }
 
   const typeInfo = TYPE_CFG[form.type];
@@ -176,10 +240,21 @@ export default function MovimientoTab({ locations, warehouseProducts, storeProdu
           <div>
             <label className="text-[10px] text-slate-500 uppercase tracking-wider mb-1.5 block">Producto de almacén *</label>
             <div className="relative" ref={productAnchorRef}>
-              <input value={form.productSearch}
-                onChange={e => setF("productSearch", e.target.value) || setF("product", null)}
-                placeholder="Buscar por nombre o SKU…"
-                className="w-full px-3 py-2.5 bg-slate-900 border border-slate-700 rounded-lg text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500 transition-colors" />
+              <div className="flex gap-2">
+                <input value={form.productSearch}
+                  onChange={e => { setCodeNotice(""); setForm(f => ({ ...f, productSearch: e.target.value, product: null })); }}
+                  onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); if (!form.product) resolveWarehouseCode(form.productSearch); } }}
+                  placeholder="Buscar por nombre, SKU o escanear…"
+                  className="flex-1 min-w-0 px-3 py-2.5 bg-slate-900 border border-slate-700 rounded-lg text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500 transition-colors" />
+                <button type="button" onClick={() => setScanTarget("product")}
+                  aria-label="Escanear código de barras del producto de almacén"
+                  className="px-3 bg-slate-900 border border-slate-700 rounded-lg text-amber-400 hover:border-amber-500 transition-colors">
+                  <ScanBarcode size={16} />
+                </button>
+              </div>
+              {codeNotice && codeNotice.includes("almacén") && (
+                <p className="text-[11px] text-amber-400 mt-1.5 flex items-center gap-1"><AlertTriangle size={11} />{codeNotice}</p>
+              )}
               {form.product && (
                 <div className="mt-2 p-2 bg-amber-500/10 border border-amber-500/30 rounded-lg flex items-center gap-2">
                   <Package size={13} className="text-amber-400 flex-shrink-0" />
@@ -199,22 +274,11 @@ export default function MovimientoTab({ locations, warehouseProducts, storeProdu
                   {filtered.slice(0, 6).map(p => {
                     const totalQty = (stockByProduct[p.id] || []).reduce((s, i) => s + (i.qty || 0), 0);
                     return (
-                      <button key={p.id} onClick={() => {
-                        setF("product", p); setF("productSearch", p.name);
-                        if (isEnvio) {
-                          // Ayuda a que el nombre coincida con el de Inventario:
-                          // precargamos la búsqueda de tienda con el mismo
-                          // nombre, y si hay una coincidencia exacta la
-                          // seleccionamos de una vez.
-                          const exact = storeProducts.find(sp => sp.name?.trim().toLowerCase() === p.name?.trim().toLowerCase());
-                          setF("storeProductSearch", p.name);
-                          setF("storeProduct", exact || null);
-                        }
-                      }}
+                      <button key={p.id} onClick={() => pickWarehouseProduct(p)}
                         className="w-full text-left px-3 py-2.5 hover:bg-slate-700 flex items-center justify-between gap-2 border-b border-slate-700/50 last:border-0">
                         <div className="min-w-0">
                           <p className="text-sm text-slate-200">{p.name}</p>
-                          <p className="text-xs font-mono text-slate-500">{p.sku}</p>
+                          <p className="text-xs font-mono text-slate-500">{`${p.sku || ""}${p.barcode ? ` · ${p.barcode}` : ""}`}</p>
                           {p.description && <p className="text-[11px] text-slate-500 truncate">{p.description}</p>}
                         </div>
                     <span className="text-xs font-mono text-amber-400 flex-shrink-0">Stock: {totalQty} {p.packName}</span>
@@ -259,10 +323,21 @@ export default function MovimientoTab({ locations, warehouseProducts, storeProdu
                 <Store size={11} className="text-amber-400" /> ¿A qué producto de la tienda se suma? *
               </label>
               <div className="relative" ref={storeAnchorRef}>
-                <input value={form.storeProductSearch}
-                  onChange={e => setF("storeProductSearch", e.target.value) || setF("storeProduct", null)}
-                  placeholder="Buscar producto de tienda por nombre o SKU…"
-                  className="w-full px-3 py-2.5 bg-slate-900 border border-slate-700 rounded-lg text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500 transition-colors" />
+                <div className="flex gap-2">
+                  <input value={form.storeProductSearch}
+                    onChange={e => { setCodeNotice(""); setForm(f => ({ ...f, storeProductSearch: e.target.value, storeProduct: null })); }}
+                    onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); if (!form.storeProduct) resolveStoreCode(form.storeProductSearch); } }}
+                    placeholder="Producto de tienda: nombre, SKU o código…"
+                    className="flex-1 min-w-0 px-3 py-2.5 bg-slate-900 border border-slate-700 rounded-lg text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500 transition-colors" />
+                  <button type="button" onClick={() => setScanTarget("store")}
+                    aria-label="Escanear código de barras del producto de tienda"
+                    className="px-3 bg-slate-900 border border-slate-700 rounded-lg text-amber-400 hover:border-amber-500 transition-colors">
+                    <ScanBarcode size={16} />
+                  </button>
+                </div>
+                {codeNotice && codeNotice.includes("tienda") && (
+                  <p className="text-[11px] text-amber-400 mt-1.5 flex items-center gap-1"><AlertTriangle size={11} />{codeNotice}</p>
+                )}
                 {form.storeProduct && (
                   <div className="mt-2 space-y-1">
                     <div className="p-2 bg-sky-500/10 border border-sky-500/30 rounded-lg flex items-center gap-2">
@@ -289,7 +364,7 @@ export default function MovimientoTab({ locations, warehouseProducts, storeProdu
                     {storeFiltered.slice(0, 6).map(p => {
                       const isMatch = p.name?.trim().toLowerCase() === form.product?.name?.trim().toLowerCase();
                       return (
-                        <button key={p.id} onClick={() => { setF("storeProduct", p); setF("storeProductSearch", p.name); }}
+                        <button key={p.id} onClick={() => pickStoreProduct(p)}
                           className={`w-full text-left px-3 py-2.5 hover:bg-slate-700 flex items-center justify-between gap-2 border-b border-slate-700/50 last:border-0 ${isMatch ? "bg-emerald-500/10" : ""}`}>
                           <div>
                             <p className="text-sm text-slate-200">{p.name} {isMatch && <span className="text-emerald-400 text-[10px]">✓ coincide</span>}</p>
@@ -437,6 +512,17 @@ export default function MovimientoTab({ locations, warehouseProducts, storeProdu
           </>
         )}
       </div>
+
+      {scanTarget && <BarcodeScanner onDetected={onCameraCode} onClose={() => setScanTarget(null)} />}
+
+      <ConfirmDialog
+        open={confirmOpen}
+        title={isEnvio ? "Confirmar envío a tienda" : "Confirmar traslado"}
+        message={confirmMessage}
+        confirmLabel={isEnvio ? "Sí, enviar" : "Sí, trasladar"}
+        onConfirm={doRegister}
+        onClose={() => setConfirmOpen(false)}
+      />
     </div>
   );
 }

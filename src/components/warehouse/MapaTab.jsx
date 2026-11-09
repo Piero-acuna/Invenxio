@@ -12,6 +12,7 @@ import {
 import { addLocation, updateLocation, deleteLocation } from "../../services/firestoreService";
 import { logAndGetErrorMessage } from "../../utils/errors";
 import { EmptyState } from "../shared/StatusUI";
+import ConfirmDialog from "../shared/ConfirmDialog";
 import { LOCATION_TYPES } from "./constants";
 import { useAuth } from "../../contexts/AuthContext";
 import { formatMoney } from "../../utils/currency";
@@ -26,25 +27,35 @@ export default function MapaTab({ locations, stockByLocation, stockByProduct, wa
   const [locError,     setLocError]     = useState("");
   const [view,         setView]         = useState("ubicaciones"); // "ubicaciones" | "productos"
   const [search,       setSearch]       = useState("");
+  const [confirmLocName, setConfirmLocName] = useState(null);   // nombre fijado al abrir el diálogo (editar ubicación)
 
-  async function handleSaveLoc() {
+  // Crear guarda directo; EDITAR una ubicación existente pide confirmación (afecta a su stock y a los reportes).
+  function handleSaveLoc() {
     if (!locForm.name.trim()) { setLocError("El nombre es obligatorio."); return; }
-    setLocError(""); setSavingLoc(true);
-    try {
-      if (editLoc) {
-        await updateLocation(companyId, editLoc.id, locForm);
-      } else {
-        await addLocation(companyId, locForm);
-      }
-      setLocForm({ name: "", type: "Zona", code: "", description: "" });
-      setEditLoc(null); setShowLocForm(false);
-    } catch (e) { setLocError(logAndGetErrorMessage(e, "Error al guardar ubicación:", "Error al guardar.")); }
-    setSavingLoc(false);
+    setLocError("");
+    if (editLoc) { setConfirmLocName(locForm.name.trim()); return; }
+    return persistLoc().catch(e => setLocError(e.message));
   }
 
-  async function handleDeleteLoc(loc) {
-    if (!confirm(`¿Eliminar la ubicación "${loc.name}"? El stock registrado aquí se perderá.`)) return;
-    try { await deleteLocation(companyId, loc.id); } catch (e) { alert(logAndGetErrorMessage(e, "Error al eliminar ubicación:", "No se pudo eliminar la ubicación.")); }
+  // Lanza un mensaje amigable si falla (el ConfirmDialog lo muestra y no se cierra).
+  async function persistLoc() {
+    setSavingLoc(true);
+    try {
+      if (editLoc) await updateLocation(companyId, editLoc.id, locForm);
+      else await addLocation(companyId, locForm);
+      setLocForm({ name: "", type: "Zona", code: "", description: "" });
+      setEditLoc(null); setShowLocForm(false);
+    } catch (e) {
+      throw new Error(logAndGetErrorMessage(e, "Error al guardar ubicación:", "Error al guardar."));
+    } finally {
+      setSavingLoc(false);
+    }
+  }
+
+  const [deleteLoc, setDeleteLoc] = useState(null);   // ubicación pendiente de confirmar
+  async function doDeleteLoc() {
+    try { await deleteLocation(companyId, deleteLoc.id); }
+    catch (e) { throw new Error(logAndGetErrorMessage(e, "Error al eliminar ubicación:", "No se pudo eliminar la ubicación.")); }
   }
 
   // Mapa rápido productId → producto (para sacar packName/packQty/unitPrice,
@@ -181,7 +192,7 @@ export default function MapaTab({ locations, stockByLocation, stockByProduct, wa
                       <div className="flex gap-1 flex-shrink-0">
                         <button onClick={() => { setEditLoc(loc); setLocForm({ name: loc.name, type: loc.type, code: loc.code||"", description: loc.description||"" }); setShowLocForm(true); }}
                           aria-label="Editar ubicación" className="p-1.5 text-slate-500 hover:text-amber-400 hover:bg-slate-700 rounded-lg transition-colors"><Edit3 size={12}/></button>
-                        <button onClick={() => handleDeleteLoc(loc)} aria-label="Eliminar ubicación"
+                        <button onClick={() => setDeleteLoc(loc)} aria-label="Eliminar ubicación"
                           className="p-1.5 text-slate-500 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors"><Trash2 size={12}/></button>
                       </div>
                     )}
@@ -282,6 +293,26 @@ export default function MapaTab({ locations, stockByLocation, stockByProduct, wa
           </div>
         )
       )}
+
+      <ConfirmDialog
+        open={deleteLoc !== null}
+        title="Eliminar ubicación"
+        message={`¿Eliminar la ubicación "${deleteLoc?.name}"? El stock registrado aquí se perderá.`}
+        confirmLabel="Sí, eliminar"
+        loadingLabel="Eliminando…"
+        destructive
+        onConfirm={doDeleteLoc}
+        onClose={() => setDeleteLoc(null)}
+      />
+
+      <ConfirmDialog
+        open={confirmLocName !== null}
+        title="Guardar cambios"
+        message={`¿Guardar los cambios de la ubicación "${confirmLocName}"?`}
+        confirmLabel="Sí, guardar"
+        onConfirm={persistLoc}
+        onClose={() => setConfirmLocName(null)}
+      />
     </div>
   );
 }

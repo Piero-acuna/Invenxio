@@ -4,7 +4,8 @@
 // proveedores) con filtros, gráficos y exportación a Excel.
 // Extraído de InventorySystem.jsx al separar el monolito por módulos.
 // ─────────────────────────────────────────────────────────────────────────────
-import { useState, useMemo, lazy, Suspense } from "react";
+import { useState, useMemo, useCallback, lazy, Suspense } from "react";
+import ConfirmDialog from "./shared/ConfirmDialog";
 import {
   Search, ArrowUpCircle, ArrowDownCircle, BarChart2, TrendingUp,
   FileSpreadsheet, FileDown, Printer,
@@ -25,6 +26,7 @@ const TransactionHistory = ({ transactions: rawTransactions, warehouseMovements 
   const { companyCurrency } = useAuth();
   const currencySymbol = companyCurrency.currencySymbol;
   const [search, setSearch] = useState("");
+  const [notice, setNotice] = useState("");   // aviso informativo (reemplaza alert())
   const [sourceF, setSourceF] = useState("all"); // "all" | "inventario" | "almacen" | "proveedores"
   const [chartPeriod, setChartPeriod] = useState("monthly"); // "daily" | "weekly" | "monthly"
   // Fuente de datos que alimenta el GRÁFICO de rentabilidad (separado del
@@ -219,7 +221,7 @@ const TransactionHistory = ({ transactions: rawTransactions, warehouseMovements 
     return monday;
   };
 
-  function aggregateByPeriod(period, periodsBack) {
+  const aggregateByPeriod = useCallback((period, periodsBack) => {
     const buckets = {};
     const now = new Date();
     const orderedKeys = [];
@@ -266,11 +268,11 @@ const TransactionHistory = ({ transactions: rawTransactions, warehouseMovements 
       const ganancia = calcGrossProfit(b.ingresos, b.egresos);
       return { ...b, ganancia, margen: calcGlobalMarginPercent(b.ingresos, ganancia) };
     });
-  }
+  }, [chartHistory]);
 
-  const dailyData   = useMemo(() => aggregateByPeriod("daily",   14), [chartHistory]);
-  const weeklyData  = useMemo(() => aggregateByPeriod("weekly",   8), [chartHistory]);
-  const monthlyData = useMemo(() => aggregateByPeriod("monthly",  6), [chartHistory]);
+  const dailyData   = useMemo(() => aggregateByPeriod("daily",   14), [aggregateByPeriod]);
+  const weeklyData  = useMemo(() => aggregateByPeriod("weekly",   8), [aggregateByPeriod]);
+  const monthlyData = useMemo(() => aggregateByPeriod("monthly",  6), [aggregateByPeriod]);
 
   const chartData =
     chartPeriod === "daily"  ? dailyData :
@@ -384,7 +386,7 @@ const TransactionHistory = ({ transactions: rawTransactions, warehouseMovements 
   // completó sus Datos de Facturación.
   async function handleReprint(t) {
     if (!billing?.razonSocial) {
-      alert("Para generar comprobantes, el Dueño debe completar los Datos de Facturación en el Panel → Facturación.");
+      setNotice("Para generar comprobantes, el Dueño debe completar los Datos de Facturación en el Panel → Facturación.");
       return;
     }
     try {
@@ -401,7 +403,7 @@ const TransactionHistory = ({ transactions: rawTransactions, warehouseMovements 
   // empresa sea PDF A4 (o al revés).
   async function handleReprintThermal(t) {
     if (!billing?.razonSocial) {
-      alert("Para generar comprobantes, el Dueño debe completar los Datos de Facturación en el Panel → Facturación.");
+      setNotice("Para generar comprobantes, el Dueño debe completar los Datos de Facturación en el Panel → Facturación.");
       return;
     }
     try {
@@ -640,6 +642,7 @@ const TransactionHistory = ({ transactions: rawTransactions, warehouseMovements 
           </div>
         </div>
       )}
+      <ConfirmDialog open={!!notice} title="Aviso" message={notice} confirmLabel="Entendido" hideCancel onConfirm={async () => {}} onClose={() => setNotice("")} />
     </div>
   );
 };

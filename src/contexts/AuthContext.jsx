@@ -105,7 +105,6 @@ export function AuthProvider({ children }) {
             companyName: user.displayName ? `Empresa de ${user.displayName.split(" ")[0]}` : "Mi Empresa",
             ownerUid: user.uid,
             ownerName: user.displayName || "Propietario",
-            ownerEmail: user.email,
           });
           profile = await getUserProfile(user.uid);
         } else if (user.pendingCompanyName && attempt === 0) {
@@ -118,7 +117,6 @@ export function AuthProvider({ children }) {
             companyName: user.pendingCompanyName,
             ownerUid: user.uid,
             ownerName: user.displayName || "Propietario",
-            ownerEmail: user.email,
           });
           await clearPendingMetadata(["pendingCompanyName"]);
           profile = await getUserProfile(user.uid);
@@ -253,7 +251,7 @@ export function AuthProvider({ children }) {
         // Confirmación de correo DESACTIVADA: ya hay sesión, creamos la
         // empresa de inmediato y limpiamos el "pendiente" que acabamos de
         // guardar (ya no hace falta, se usó al toque).
-        await createCompany({ companyName: companyNameInput, ownerUid: data.user.id, ownerName: name, ownerEmail: email });
+        await createCompany({ companyName: companyNameInput, ownerUid: data.user.id, ownerName: name });
         await clearPendingMetadata(["pendingCompanyName"]);
         setUserProfile({ id: data.user.id, name, email, companyId: data.user.id, role: "owner", active: true });
         setCompanyId(data.user.id);

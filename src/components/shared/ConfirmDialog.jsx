@@ -43,6 +43,8 @@ export default function ConfirmDialog({
   message,
   confirmLabel = "Confirmar",
   cancelLabel = "Cancelar",
+  loadingLabel = "Procesando…",
+  hideCancel = false,          // aviso informativo: solo botón de aceptar
   destructive = false,
   onConfirm,
   onClose,
@@ -105,13 +107,13 @@ export default function ConfirmDialog({
         )}
 
         <div className="flex gap-2">
-          <button
+          {!hideCancel && <button
             onClick={handleCancel}
             disabled={loading}
             className="flex-1 py-2.5 border border-slate-700 text-slate-300 hover:border-slate-600 font-semibold text-sm rounded-xl transition-colors disabled:opacity-50"
           >
             {cancelLabel}
-          </button>
+          </button>}
           <button
             onClick={handleConfirm}
             disabled={loading}
@@ -120,7 +122,7 @@ export default function ConfirmDialog({
               ${destructive ? "bg-red-500 hover:bg-red-400 text-white" : "bg-amber-500 hover:bg-amber-400 text-slate-900"}`}
           >
             {loading ? <RefreshCw size={14} className="animate-spin" /> : null}
-            {loading ? "Eliminando…" : confirmLabel}
+            {loading ? loadingLabel : confirmLabel}
           </button>
         </div>
       </div>

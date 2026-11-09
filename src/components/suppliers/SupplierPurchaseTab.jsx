@@ -5,7 +5,7 @@
 // presentación puro — el estado del formulario y los handlers viven en
 // SuppliersModule.
 // ─────────────────────────────────────────────────────────────────────────────
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import {
   X, Package, AlertTriangle, CheckCircle, ArrowUpCircle, Calendar,
   Loader2, Truck, History,
@@ -13,6 +13,7 @@ import {
 import { useAuth } from "../../contexts/AuthContext";
 import { formatMoney } from "../../utils/currency";
 import { useDropdownPlacement } from "../../hooks/useDropdownPlacement";
+import ConfirmDialog from "../shared/ConfirmDialog";
 
 export default function SupplierPurchaseTab({
   suppliers, warehouseLocations, stockByProduct,
@@ -27,9 +28,12 @@ export default function SupplierPurchaseTab({
   // difieren en la unidad de compra: cajas/packs enteros vs. Kilogramos con
   // decimales (ver ProductosTab.jsx / 0021_unit_type_peso, y
   // AddStockModal.jsx que usa el mismo criterio para no perder los gramos).
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const isKgMode = pForm.buyMode === "kg" || pForm.product?.unitType === "peso";
   const isWarehouseMode = pForm.buyMode === "empaque" || pForm.buyMode === "kg";
   const qtyLabel = pForm.buyMode === "unidad" ? "unidades" : (pForm.product?.packName || (isKgMode ? "Kg" : "empaques"));
+  const purchaseTotal = Number(pForm.packCount || 0) * Number(pForm.unitCost || 0);
+  const confirmMessage = `¿Registrar la compra de ${pForm.packCount} ${qtyLabel} de "${pForm.product?.name || ""}" a ${pForm.supplier}${canViewFinance ? ` por ${formatMoney(purchaseTotal, currencySymbol)}` : ""}? Se emite el comprobante y se suma el stock.`;
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
@@ -179,7 +183,7 @@ export default function SupplierPurchaseTab({
             {pSuccess ? (
               <div className="py-3 px-4 bg-emerald-500/20 border border-emerald-500/40 rounded-xl text-center text-emerald-400 font-semibold flex items-center justify-center gap-2"><CheckCircle size={16} />¡Guardado!</div>
             ) : (
-              <button onClick={onSubmit}
+              <button onClick={() => setConfirmOpen(true)}
                 disabled={!pForm.supplier || !pForm.product || !pForm.packCount || !pForm.unitCost || (isWarehouseMode && !pForm.locationId) || pSaving}
                 className="w-full py-3 bg-amber-500 hover:bg-amber-400 disabled:bg-slate-700 disabled:text-slate-500 text-slate-900 font-bold rounded-xl transition-colors flex items-center justify-center gap-2">
                 {pSaving && <Loader2 size={16} className="animate-spin" />}<ArrowUpCircle size={16} />Registrar Compra (emite comprobante)
@@ -215,6 +219,15 @@ export default function SupplierPurchaseTab({
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        title="Confirmar compra a proveedor"
+        message={confirmMessage}
+        confirmLabel="Sí, registrar compra"
+        onConfirm={async () => { await onSubmit(); }}
+        onClose={() => setConfirmOpen(false)}
+      />
     </div>
   );
 }

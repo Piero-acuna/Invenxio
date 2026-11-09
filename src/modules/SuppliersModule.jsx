@@ -301,11 +301,14 @@ const SuppliersModule = ({
     setShowModal(true);
   }
 
+  const [cancelTarget, setCancelTarget] = useState(null);   // { sale, hasReturn, message }
+  const [notice, setNotice] = useState("");                 // aviso informativo (reemplaza alert())
+
   const handleToggleSupplierStatus = async (e, s) => {
     e.stopPropagation();
     const next = s.status === "Activo" ? "Inactivo" : "Activo";
     try { await updateSupplier(companyId, s.id, { status: next }); }
-    catch (err) { alert(logAndGetErrorMessage(err, "Error cambiando estado del proveedor:", "No se pudo cambiar el estado del proveedor.")); }
+    catch (err) { setNotice(logAndGetErrorMessage(err, "Error cambiando estado del proveedor:", "No se pudo cambiar el estado del proveedor.")); }
   };
 
   // HALLAZGO CORREGIDO: antes era window.confirm() + alert() nativos — ver
@@ -405,18 +408,23 @@ const SuppliersModule = ({
     }
   }
 
-  async function handleCancelSale(sale) {
+  // Pide confirmación (ConfirmDialog al final); la cancelación real está en doCancelSale().
+  function handleCancelSale(sale) {
     const hasReturn = sale.warehouseProductId && sale.locationId;
     const confirmMsg = hasReturn
       ? `¿Cancelar esta venta? Se devolverán ${sale.qty} ${sale.packName || "empaque(s)"} de "${sale.product}" al almacén (${sale.locationName}).`
       : `¿Cancelar esta venta? Esta venta es de antes de esta función y no tiene datos de almacén guardados, así que el stock NO se devolverá automáticamente — tendrás que agregarlo tú manualmente si corresponde.`;
-    if (!confirm(confirmMsg)) return;
+    setCancelTarget({ sale, hasReturn, message: confirmMsg });
+  }
+  async function doCancelSale() {
+    const { sale, hasReturn } = cancelTarget;
     try {
       await cancelSupplierSale(companyId, sale, userName);
-      alert(hasReturn ? "Venta cancelada. El stock volvió al almacén." : "Venta marcada como cancelada. Recuerda ajustar el stock manualmente.");
     } catch (err) {
-      alert(logAndGetErrorMessage(err, "Error al cancelar venta a proveedor:", "Ocurrió un error al cancelar la venta."));
+      throw new Error(logAndGetErrorMessage(err, "Error al cancelar venta a proveedor:", "Ocurrió un error al cancelar la venta."));
     }
+    // El diálogo se cierra solo; el aviso final solo cuando hay algo que hacer a mano.
+    if (!hasReturn) setNotice("Venta marcada como cancelada. Recuerda ajustar el stock manualmente.");
   }
 
   function handleExportSupplierSales() {
@@ -535,6 +543,19 @@ const SuppliersModule = ({
         form={form} setForm={setForm} saveError={saveError}
         warehouseProducts={warehouseProducts} saving={saving} onSave={handleSaveSupplier}
       />
+
+      <ConfirmDialog
+        open={!!cancelTarget}
+        title="Cancelar venta a proveedor"
+        message={cancelTarget?.message || ""}
+        confirmLabel="Sí, cancelar venta"
+        cancelLabel="No, volver"
+        loadingLabel="Cancelando…"
+        destructive
+        onConfirm={doCancelSale}
+        onClose={() => setCancelTarget(null)}
+      />
+      <ConfirmDialog open={!!notice} title="Aviso" message={notice} confirmLabel="Entendido" hideCancel onConfirm={async () => {}} onClose={() => setNotice("")} />
 
       <ConfirmDialog
         open={!!deleteSupplierTarget}
