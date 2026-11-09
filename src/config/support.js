@@ -8,7 +8,7 @@ export const SUPPORT = {
   whatsapp: "938431397",
   whatsappCountryCode: "51",
   email: "acunaalesx29@gmail.com",
-  instagram: "piero_acu18",
+  instagram: "pio_cu18",
   whatsappMessage: "Hola, necesito soporte con Invenxio.",
 };
 
