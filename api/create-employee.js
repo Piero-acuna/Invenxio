@@ -28,6 +28,14 @@ import { rateLimited } from "./_rateLimit.js";
 import { log } from "./_log.js";
 import { validatePassword, PASSWORD_HINT } from "../src/utils/passwordPolicy.js";
 
+const DEFAULT_PERMISSIONS = {
+  ver_inventario: true, crear_productos: false, editar_productos: false,
+  registrar_ventas: true, registrar_compras: false,
+  ver_almacen: false, gestionar_almacen: false,
+  ver_proveedores: false, gestionar_proveedores: false,
+  ver_metricas_financieras: false, eliminar_registros: false,
+};
+
 export default async function handler(req, res) {
   if (req.method !== "POST") {
     return res.status(405).json({ ok: false, error: "Método no permitido." });
@@ -41,7 +49,8 @@ export default async function handler(req, res) {
     // Por usuario: crear cuentas es una operación costosa y abusable; no se evade rotando de IP.
     if (await rateLimited(req, res, { maxHits: 10, windowMs: 60_000, keyPrefix: "create-employee:user", identity: caller.id, failOpen: false })) return;
 
-    const { email, password, name, permissions, companyId } = req.body || {};
+    const { email: rawEmail, password, name, permissions: rawPermissions, companyId } = req.body || {};
+    const email = typeof rawEmail === "string" ? rawEmail.trim().toLowerCase() : rawEmail;
     if (!email || !password || !name || !companyId) {
       return res.status(400).json({ ok: false, error: "Faltan datos (email, password, name, companyId)." });
     }
@@ -59,6 +68,16 @@ export default async function handler(req, res) {
     const pwCheck = typeof password === "string" ? validatePassword(password, { email, name }) : { ok: false, message: "La contraseña no es válida." };
     if (!pwCheck.ok) {
       return res.status(400).json({ ok: false, error: pwCheck.message });
+    }
+    // Permisos: solo claves conocidas y valores booleanos (nada de claves arbitrarias en la fila).
+    const PERM_KEYS = ["ver_inventario","crear_productos","editar_productos","registrar_ventas","registrar_compras","ver_almacen","gestionar_almacen","ver_proveedores","gestionar_proveedores","ver_metricas_financieras","eliminar_registros"];
+    let permissions = null;
+    if (rawPermissions != null) {
+      if (typeof rawPermissions !== "object" || Array.isArray(rawPermissions)) {
+        return res.status(400).json({ ok: false, error: "Los permisos no son válidos." });
+      }
+      permissions = {};
+      for (const k of PERM_KEYS) if (typeof rawPermissions[k] === "boolean") permissions[k] = rawPermissions[k];
     }
     if (typeof companyId !== "string" || companyId.length > 100) {
       return res.status(400).json({ ok: false, error: "El companyId no es válido." });
@@ -131,19 +150,14 @@ export default async function handler(req, res) {
         email,
         role: "empleado",
         active: true,
-        permissions: {
-          ver_inventario: true, crear_productos: false, editar_productos: false,
-          registrar_ventas: true, registrar_compras: false,
-          ver_almacen: false, gestionar_almacen: false,
-          ver_proveedores: false, gestionar_proveedores: false,
-          ver_metricas_financieras: false, eliminar_registros: false,
-        },
+        permissions: DEFAULT_PERMISSIONS,
       });
       if (insertErr) throw insertErr;
 
       // 3. Permisos reales elegidos en el formulario.
       if (permissions && Object.keys(permissions).length) {
-        const { error: updateErr } = await admin.from("users").update({ permissions }).eq("id", uid);
+        const merged = { ...DEFAULT_PERMISSIONS, ...permissions };
+        const { error: updateErr } = await admin.from("users").update({ permissions: merged }).eq("id", uid);
         if (updateErr) throw updateErr;
       }
     } catch (innerErr) {
@@ -156,6 +170,8 @@ export default async function handler(req, res) {
   } catch (err) {
     const status = err.status || 500;
     log.error("create-employee error", { err });
-    return res.status(status).json({ ok: false, error: err.message || "Error interno al registrar al empleado." });
+    // Solo se expone el mensaje cuando es un error de autenticación controlado (401/403); el resto es genérico.
+    const safe = status === 401 || status === 403 ? err.message : "Error interno al registrar al empleado.";
+    return res.status(status).json({ ok: false, error: safe });
   }
 }

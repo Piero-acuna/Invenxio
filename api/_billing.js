@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // api/_billing.js
 // Punto ÚNICO por el que un cobro confirmado activa/extiende una suscripción.
-// Lo usan culqi-charge.js y mercadopago-webhook.js.
+// Lo usa culqi-charge.js.
 //
 // Llama a la función SQL apply_subscription_payment() (migración 0030), que es:
 //   • atómica y bajo lock por empresa,

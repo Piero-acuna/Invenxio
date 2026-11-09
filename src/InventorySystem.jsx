@@ -20,9 +20,8 @@ import {
 import { useAuth } from "./contexts/AuthContext";
 import {
   subscribeToEmployees, updateUserPermissions, setEmployeeActive,
-  subscribeToCompany, updateCompanyBilling, updateCompanyCountry, subscribeToSubscription,
+  subscribeToCompany, updateCompanyBilling, subscribeToSubscription,
 } from "./services/firestoreService";
-import { getCountryConfig } from "./config/countryConfig";
 import RolePanel, { RoleBadge } from "./components/RolePanel";
 import { hasPermission, canSeeTab, TAB_DEFS } from "./config/permissions";
 import { useCollection } from "./hooks/useCollection";
@@ -74,7 +73,7 @@ function ModuleLoader() {
 }
 
 export default function InventoryApp() {
-  const { currentUser, userProfile, companyName, companyCurrency, setCompanyCurrency, logout, registerEmployee } = useAuth();
+  const { currentUser, userProfile, companyName, companyCurrency, logout, registerEmployee } = useAuth();
   const companyId = userProfile?.companyId;
   const userName  = userProfile?.name || currentUser?.email || "Usuario";
   const isOwner   = userProfile?.role === "owner";
@@ -175,23 +174,6 @@ export default function InventoryApp() {
       logError("Error al guardar datos de facturación:", err);
       throw err;
     }
-  }
-
-  // ── Cambiar país / moneda / pasarela de pago (ver "Mis Datos" → RolePanel) ──
-  async function handleChangeCountry(country) {
-    try {
-      await updateCompanyCountry(companyId, country);
-    } catch (err) {
-      logError("Error al cambiar el país/moneda de la empresa:", err);
-      throw err;
-    }
-    // Actualizamos el estado local de inmediato — sin esto, el símbolo de
-    // moneda de toda la app seguiría mostrando el valor viejo hasta el
-    // próximo refresh de página, porque companyCurrency no tiene un listener
-    // en vivo (se lee una sola vez al iniciar sesión). Va DESPUÉS del
-    // try/catch a propósito: si updateCompanyCountry falló, no queremos
-    // actualizar el símbolo local como si el cambio hubiera funcionado.
-    setCompanyCurrency(getCountryConfig(country));
   }
 
   // ── Estado de prueba gratis / pago ──────────────────────────────────────
@@ -338,7 +320,6 @@ export default function InventoryApp() {
                   billing={billing}
                   onSaveBilling={handleSaveBilling}
                   companyCurrency={companyCurrency}
-                  onChangeCountry={handleChangeCountry}
                   subscription={subscription}
                   isBlocked={isBlocked}
                   trialDaysLeft={trialDaysLeft}
@@ -427,7 +408,6 @@ export default function InventoryApp() {
             companyName={companyName}
             getIdToken={() => currentUser.getIdToken()}
             reason={blockReason}
-            paymentGateway={companyCurrency.paymentGateway}
           />
         ) : visibleTabs.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-24 text-slate-500 gap-2">

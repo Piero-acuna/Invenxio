@@ -161,20 +161,30 @@ export function subscribeToCollection(companyId, table, onData, orderField = "cr
   let cancelled = false;
   let currentData = [];
 
+  // PostgREST corta SIEMPRE en 1000 filas (max-rows). Sin `limit` se pagina de 1000 en
+  // 1000 para no perder en silencio las filas siguientes (clientes con catálogos grandes).
+  const PAGE = 1000;
   async function fetchAll() {
-    let query = supabase
-      .from(tableName)
-      .select("*")
-      .eq("company_id", companyId)
-      .order(orderCol, { ascending: false });
-    if (limit) query = query.limit(limit);
-    const { data, error } = await query;
-    if (error) {
-      logError(`[supabase] subscribeToCollection(${tableName}):`, error);
-      return;
+    const rows = [];
+    for (let from = 0; ; from += PAGE) {
+      const want = limit ? Math.min(PAGE, limit - rows.length) : PAGE;
+      if (want <= 0) break;
+      const { data, error } = await supabase
+        .from(tableName)
+        .select("*")
+        .eq("company_id", companyId)
+        .order(orderCol, { ascending: false })
+        .order("id", { ascending: true })          // desempate estable entre páginas
+        .range(from, from + want - 1);
+      if (error) {
+        logError(`[supabase] subscribeToCollection(${tableName}):`, error);
+        return;
+      }
+      rows.push(...data);
+      if (data.length < want) break;
     }
     if (!cancelled) {
-      currentData = rowsToCamel(data);
+      currentData = rowsToCamel(rows);
       onData(currentData);
     }
   }
@@ -192,7 +202,7 @@ export function subscribeToCollection(companyId, table, onData, orderField = "cr
     if (eventType === "INSERT" && payload.new) {
       const newRow = rowToCamel(payload.new);
       // Insertar al inicio (order desc por created_at) y respetar el limit
-      currentData = [newRow, ...currentData];
+      currentData = [newRow, ...currentData.filter(r => r.id !== newRow.id)];   // sin duplicar si ya llegó por refetch
       if (limit && currentData.length > limit) currentData = currentData.slice(0, limit);
     } else if (eventType === "UPDATE" && payload.new) {
       const updated = rowToCamel(payload.new);

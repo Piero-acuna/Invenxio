@@ -27,7 +27,6 @@ dist-ssr
 *.sw?
 
 .env.local
-.env.example
 
 # Credenciales del operador para scripts/grant-access.mjs (contiene contraseña)
 .env.admin

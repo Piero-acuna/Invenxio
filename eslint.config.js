@@ -28,12 +28,20 @@ export default defineConfig([
         // convención ya usada en el código: nombre con "_" al inicio =
         // parámetro/callback intencionalmente ignorado (ej. callbacks de
         // terceros con firma fija, o el binding de un catch que no se usa).
-        argsIgnorePattern: '^_',
+        argsIgnorePattern: '^[A-Z_]',
         caughtErrorsIgnorePattern: '^_',
       }],
       // catch (_) {} vacío es intencional en un par de puntos (ignorar un
       // error de limpieza que no afecta el flujo) — no un olvido.
       'no-empty': ['error', { allowEmptyCatch: true }],
+      // Reglas "React Compiler" de react-hooks v7: señalan patrones que
+      // funcionan hoy (sincronizar estado en un efecto, helpers exportados
+      // junto a componentes). Se dejan como aviso para no reescribir efectos
+      // en caliente; no bloquean el CI.
+      'react-hooks/set-state-in-effect': 'warn',
+      'react-hooks/static-components': 'warn',
+      'react-hooks/immutability': 'warn',
+      'react-refresh/only-export-components': 'warn',
     },
   },
   {

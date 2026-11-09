@@ -26,7 +26,7 @@ import {
   getUserProfile,
   getCompanyProfile,
 } from "../services/firestoreService";
-import { getCountryConfig, LEGACY_DEFAULT_CONFIG } from "../config/countryConfig";
+import { LEGACY_DEFAULT_CONFIG } from "../config/countryConfig";
 import { parseJsonResponse } from "../utils/errors";
 import { logError } from "../utils/logger";
 import { validatePassword, PASSWORD_HINT } from "../utils/passwordPolicy";
@@ -63,7 +63,6 @@ export function AuthProvider({ children }) {
       // dispositivo/navegador (a diferencia de localStorage), porque viven
       // en el propio usuario de Supabase Auth, no en el navegador.
       pendingCompanyName: meta.pendingCompanyName || null,
-      pendingCountry: meta.pendingCountry || null,
       // El Dueño asignó una contraseña temporal (create-employee): hay que cambiarla al entrar.
       mustChangePassword: meta.must_change_password === true,
       providerData: (sessionUser.identities || []).map((i) => ({ providerId: i.provider === "google" ? "google.com" : i.provider })),
@@ -120,9 +119,8 @@ export function AuthProvider({ children }) {
             ownerUid: user.uid,
             ownerName: user.displayName || "Propietario",
             ownerEmail: user.email,
-            country: user.pendingCountry || "PE",
           });
-          await clearPendingMetadata(["pendingCompanyName", "pendingCountry"]);
+          await clearPendingMetadata(["pendingCompanyName"]);
           profile = await getUserProfile(user.uid);
         } else if (attempt < 4) {
           // Posible condición de carrera con register() todavía escribiendo
@@ -156,16 +154,7 @@ export function AuthProvider({ children }) {
         try { void Promise.resolve(supabase.rpc?.("touch_company_activity")).catch(() => {}); } catch { /* nada */ }
         const company = await getCompanyProfile(profile.companyId);
         setCompanyName(company?.name || "Mi Empresa");
-        setCompanyCurrency(
-          company?.paymentGateway
-            ? {
-                country: company.country,
-                paymentGateway: company.paymentGateway,
-                currencyCode: company.currencyCode,
-                currencySymbol: company.currencySymbol,
-              }
-            : LEGACY_DEFAULT_CONFIG
-        );
+        setCompanyCurrency(LEGACY_DEFAULT_CONFIG); // Culqi solo opera en Perú: moneda siempre soles
       }
     } catch (err) {
       logError("Error cargando perfil:", err);
@@ -243,13 +232,13 @@ export function AuthProvider({ children }) {
     // cuando el listener onAuthStateChange dispare tras volver del redirect.
   }
 
-  async function register(email, password, name, companyNameInput, country = "PE") {
+  async function register(email, password, name, companyNameInput) {
     setAuthError("");
     // Se valida ANTES del try: friendlyError() convertiría este mensaje en el genérico "Ocurrió un error".
     const pw = validatePassword(password, { email, name });
     if (!pw.ok) { setAuthError(pw.message); throw new Error(pw.message); }
     try {
-      // pendingCompanyName/pendingCountry quedan en user_metadata (server-side,
+      // pendingCompanyName queda en user_metadata (server-side,
       // en Supabase Auth) para que, si la confirmación de correo está
       // ACTIVADA y todavía no hay sesión, loadProfile() pueda terminar de
       // crear la empresa apenas el usuario confirme el correo e inicie
@@ -257,19 +246,19 @@ export function AuthProvider({ children }) {
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
-        options: { data: { name, pendingCompanyName: companyNameInput, pendingCountry: country } },
+        options: { data: { name, pendingCompanyName: companyNameInput } },
       });
       if (error) throw error;
       if (data.session) {
         // Confirmación de correo DESACTIVADA: ya hay sesión, creamos la
         // empresa de inmediato y limpiamos el "pendiente" que acabamos de
         // guardar (ya no hace falta, se usó al toque).
-        await createCompany({ companyName: companyNameInput, ownerUid: data.user.id, ownerName: name, ownerEmail: email, country });
-        await clearPendingMetadata(["pendingCompanyName", "pendingCountry"]);
+        await createCompany({ companyName: companyNameInput, ownerUid: data.user.id, ownerName: name, ownerEmail: email });
+        await clearPendingMetadata(["pendingCompanyName"]);
         setUserProfile({ id: data.user.id, name, email, companyId: data.user.id, role: "owner", active: true });
         setCompanyId(data.user.id);
         setCompanyName(companyNameInput);
-        setCompanyCurrency(getCountryConfig(country));
+        setCompanyCurrency(LEGACY_DEFAULT_CONFIG);
       } else {
         setAuthError("Te enviamos un correo de confirmación. Confírmalo y vuelve a iniciar sesión — terminaremos de crear tu empresa automáticamente.");
       }
@@ -369,7 +358,6 @@ export function AuthProvider({ children }) {
         currentUser, userProfile, companyId, companyName, companyCurrency,
         loading, authError, setAuthError, recoveryMode,
         login, loginWithGoogle, register, registerEmployee, logout, resetPassword, changePassword,
-        setCompanyCurrency,
       }}
     >
       {children}

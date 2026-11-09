@@ -7,21 +7,18 @@
 // Solo el Dueño ve el botón de pago — un empleado ve un aviso pidiéndole que
 // contacte al Dueño, porque la tarjeta y la decisión de pagar son de él.
 //
-// La pasarela de pago depende del país con el que se registró la empresa
-// (ver src/config/countryConfig.js):
-//   • Perú           → widget "Culqi Checkout" (tarjeta o Yape, en soles).
-//   • Cualquier otro → Mercado Pago Checkout Pro (redirección, en dólares).
+// Pasarela única: widget "Culqi Checkout" (tarjeta o Yape, en soles). Culqi solo
+// afilia comercios en Perú, por eso Invenxio se ofrece solo a empresas peruanas.
 //
-// En ambos casos el componente NUNCA marca el pago como confirmado por su
-// cuenta — solo recibe una referencia (token de Culqi / vuelta de Mercado
-// Pago) y el cobro real + el "ya pagó" ocurre siempre en el backend
-// (api/culqi-charge.js o api/mercadopago-*.js). Ver esos archivos.
+// El componente NUNCA marca el pago como confirmado por su cuenta: solo recibe el
+// token de Culqi y el cobro real + el "ya pagó" ocurre siempre en el backend
+// (api/culqi-charge.js).
 // ─────────────────────────────────────────────────────────────────────────────
 import { useState, useEffect, useRef } from "react";
 import { Lock, CreditCard, Loader2, AlertCircle, CheckCircle2 } from "lucide-react";
 import { logAndGetErrorMessage, parseJsonResponse } from "../utils/errors";
 
-import { PLAN_AMOUNT_SOLES, PLAN_AMOUNT_CENTS, PLAN_AMOUNT_USD } from "../config/pricing";
+import { PLAN_AMOUNT_SOLES, PLAN_AMOUNT_CENTS } from "../config/pricing";
 
 const CULQI_SCRIPT_URL = "https://checkout.culqi.com/js/v4";
 
@@ -38,32 +35,10 @@ function loadCulqiScript() {
   });
 }
 
-export default function PaywallScreen({ isOwner, companyId, companyName, getIdToken, reason, paymentGateway = "culqi", embedded = false }) {
+export default function PaywallScreen({ isOwner, companyId, companyName, getIdToken, reason, embedded = false }) {
   const [status, setStatus] = useState("idle"); // idle | loading-widget | charging | error | success
   const [errorMsg, setErrorMsg] = useState("");
   const callbackRef = useRef(null);
-
-  // Si volvemos de la redirección de Mercado Pago con un pago aprobado,
-  // mostramos "confirmando" de inmediato — el listener de suscripción en
-  // InventorySystem.jsx detecta el cambio real apenas el webhook (api/
-  // mercadopago-webhook.js) termine de escribirlo en Firestore, y esta
-  // pantalla desaparece sola.
-  useEffect(() => {
-    if (paymentGateway !== "mercadopago") return;
-    const params = new URLSearchParams(window.location.search);
-    const mpStatus = params.get("status") || params.get("collection_status");
-    if (mpStatus === "approved") {
-      setStatus("charging");
-    } else if (mpStatus === "failure" || mpStatus === "rejected") {
-      setStatus("error");
-      setErrorMsg("El pago no se completó. Intenta de nuevo.");
-    }
-    if (mpStatus) {
-      // Limpiamos los query params de vuelta de Mercado Pago de la URL para
-      // que un refresh de la página no vuelva a leerlos.
-      window.history.replaceState({}, "", window.location.pathname);
-    }
-  }, [paymentGateway]);
 
   // Culqi Checkout llama a una función global window.culqi() cuando el
   // usuario termina de llenar el formulario de tarjeta — la registramos acá
@@ -80,31 +55,6 @@ export default function PaywallScreen({ isOwner, companyId, companyName, getIdTo
     };
     return () => { delete window.culqi; };
   }, []);
-
-  // ── Mercado Pago (Checkout Pro): pide al backend una "preferencia" de
-  // pago y redirige al usuario a la pasarela alojada por Mercado Pago. El
-  // usuario paga ahí, no en esta pantalla — al terminar, Mercado Pago lo
-  // trae de vuelta a esta misma URL.
-  async function handlePayMercadoPago() {
-    setErrorMsg("");
-    setStatus("loading-widget");
-    try {
-      const idToken = await getIdToken();
-      const res = await fetch("/api/mercadopago-preference", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
-        body: JSON.stringify({ companyId, returnUrl: window.location.href }),
-      });
-      const data = await parseJsonResponse(res);
-      if (!res.ok || !data.ok || !data.initPoint) {
-        throw new Error(data.error || "No se pudo iniciar el pago con Mercado Pago.");
-      }
-      window.location.href = data.initPoint; // redirección a Mercado Pago
-    } catch (e) {
-      setStatus("error");
-      setErrorMsg(logAndGetErrorMessage(e, "Error al iniciar pago con Mercado Pago:", "No se pudo iniciar el pago. Intenta de nuevo."));
-    }
-  }
 
   async function handlePay() {
     setErrorMsg("");
@@ -167,7 +117,7 @@ export default function PaywallScreen({ isOwner, companyId, companyName, getIdTo
   // Se usa dentro de RolePanel → Mis Datos → Suscripción, para pagar/renovar
   // SIN estar bloqueado todavía (ej. pagar por adelantado, o revisar el
   // estado). Reutiliza exactamente la misma lógica de arriba (handlePay,
-  // handlePayMercadoPago, los mismos estados) — solo cambia el envoltorio
+  // los mismos estados) — solo cambia el envoltorio
   // visual: sin el candado grande ni el mensaje de "tu prueba terminó", que
   // no tendrían sentido si la cuenta todavía tiene acceso.
   if (embedded) {
@@ -183,7 +133,7 @@ export default function PaywallScreen({ isOwner, companyId, companyName, getIdTo
           </div>
         ) : (
           <button
-            onClick={paymentGateway === "mercadopago" ? handlePayMercadoPago : handlePay}
+            onClick={handlePay}
             disabled={status === "loading-widget"}
             className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-amber-500 hover:bg-amber-400 disabled:opacity-60 disabled:cursor-wait text-slate-900 font-bold text-xs rounded-lg transition-colors"
           >
@@ -191,7 +141,7 @@ export default function PaywallScreen({ isOwner, companyId, companyName, getIdTo
               ? <Loader2 size={14} className="animate-spin flex-shrink-0" />
               : <CreditCard size={14} className="flex-shrink-0" />}
             <span className="truncate">
-              {paymentGateway === "mercadopago" ? `Pagar $ ${PLAN_AMOUNT_USD} / mes` : `Pagar S/ ${PLAN_AMOUNT_SOLES}.00 / mes`}
+              {`Pagar S/ ${PLAN_AMOUNT_SOLES.toFixed(2)} / mes`}
             </span>
           </button>
         )}
@@ -202,7 +152,7 @@ export default function PaywallScreen({ isOwner, companyId, companyName, getIdTo
           </div>
         )}
         <p className="text-[10px] text-slate-600 mt-2 text-center">
-          {paymentGateway === "mercadopago" ? "Pago seguro procesado por Mercado Pago" : "Pago seguro procesado por Culqi · tarjeta o Yape"}
+          Pago seguro procesado por Culqi · tarjeta o Yape
         </p>
       </div>
     );
@@ -231,16 +181,14 @@ export default function PaywallScreen({ isOwner, companyId, companyName, getIdTo
             </div>
           ) : (
             <button
-              onClick={paymentGateway === "mercadopago" ? handlePayMercadoPago : handlePay}
+              onClick={handlePay}
               disabled={status === "loading-widget"}
               className="flex items-center gap-2 px-6 py-3 bg-amber-500 hover:bg-amber-400 disabled:opacity-60 disabled:cursor-wait text-slate-900 font-bold text-sm rounded-xl transition-colors shadow-lg shadow-amber-500/20"
             >
               {status === "loading-widget"
                 ? <Loader2 size={16} className="animate-spin" />
                 : <CreditCard size={16} />}
-              {paymentGateway === "mercadopago"
-                ? `Pagar $ ${PLAN_AMOUNT_USD} / mes`
-                : `Pagar S/ ${PLAN_AMOUNT_SOLES}.00 / mes`}
+              {`Pagar S/ ${PLAN_AMOUNT_SOLES.toFixed(2)} / mes`}
             </button>
           )}
           {errorMsg && (
@@ -249,9 +197,7 @@ export default function PaywallScreen({ isOwner, companyId, companyName, getIdTo
             </div>
           )}
           <p className="text-[11px] text-slate-600 mt-4">
-            {paymentGateway === "mercadopago"
-              ? "Pago seguro procesado por Mercado Pago"
-              : "Pago seguro procesado por Culqi · tarjeta o Yape"}
+            Pago seguro procesado por Culqi · tarjeta o Yape
           </p>
         </>
       )}

@@ -131,7 +131,7 @@ revoke all on function public.enforce_business_date_window() from public, anon;
 do $$
 declare t text;
 begin
-  foreach t in array array['transactions','product_history','warehouse_movements','supplier_sales','sales']
+  foreach t in array array['transactions','product_history','warehouse_movements','supplier_sales']
   loop
     execute format('drop trigger if exists trg_31_business_date_window on public.%I', t);
     execute format(
@@ -393,7 +393,6 @@ alter default privileges in schema public revoke all on sequences from anon;
 -- ═══ K. Funciones trigger sin EXECUTE para PUBLIC/anon ══════════════════════
 -- Higiene: estas funciones solo se usan como trigger (el disparo del trigger no
 -- depende del EXECUTE del rol, ver nota en 0008). Nadie debe poder llamarlas.
-revoke all on function public.enforce_product_presentations_write() from public, anon;
 revoke all on function public.subscription_audit_immutable()        from public, anon;
 revoke all on function public.lock_company_billing_fields()         from public, anon;
 revoke all on function public.complaints_guard()                    from public, anon;

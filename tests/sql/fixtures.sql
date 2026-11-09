@@ -32,6 +32,4 @@ insert into public.users(id,company_id,name,email,role,active,permissions) value
 -- producto + presentación de A
 insert into public.products(id,company_id,name,sku,price,cost,stock,min_stock) values
  ('11111111-1111-1111-1111-111111111111','aaaaaaaa-0000-0000-0000-000000000001','Galleta','G1',2,1,100,5);
-insert into public.product_presentations(company_id,product_id,name,factor,price,is_default_sale)
- values ('aaaaaaaa-0000-0000-0000-000000000001','11111111-1111-1111-1111-111111111111','Unidad',1,2,true);
 insert into public.products(id,company_id,name,price,stock) values ('22222222-2222-2222-2222-222222222222','aaaaaaaa-0000-0000-0000-000000000001','Borrable',1,1);

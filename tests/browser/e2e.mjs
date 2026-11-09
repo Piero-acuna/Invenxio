@@ -130,6 +130,7 @@ console.log("\n══ E4 · Registro e inicio de sesión (sin sesión) ══");
   check("REGISTRO con '123456': se muestra el motivo (una sola vez)", /Mínimo 10 caracteres/.test(t) && (t.match(/Mínimo 10 caracteres\./g) || []).length === 1, (t.match(/Mínimo 10[^.]*\./g) || []).join(" | "));
   check("…y NO se llamó a /auth/v1/signup", page.signups.length === 0);
   await typeInto("••••••••", "Tomate azul bajo la lluvia 77", 0); await typeInto("••••••••", "Tomate azul bajo la lluvia 77", 1);
+  await page.click("input[type=checkbox]");   // aceptar Términos y Privacidad (obligatorio)
   await clickText("Crear Cuenta"); await sleep(800);
   check("REGISTRO con frase larga: sí llega a /auth/v1/signup", page.signups.length === 1);
   await clickText("Iniciar sesión"); await sleep(300);

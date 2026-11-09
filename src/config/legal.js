@@ -19,7 +19,7 @@ export const LEGAL = {
   razonSocial: "Piero Alessandro Acuña Llontop",
   ruc: "10732019494",
   domicilio: "heraldos negros, Chiclayo, Lambayeque, Perú",
-  email: "llontopalessadro@gmail.com",
+  email: "llontopalessandro@gmail.com",
   telefono: "938431397",
   /** Ciudad cuyos tribunales se indican en los Términos. */
   ciudad: "Chiclayo",

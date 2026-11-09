@@ -1,7 +1,7 @@
 import "./setup.mjs";
 import test, { afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { render, screen, fireEvent, cleanup, waitFor, within } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/react";
 import SalesRankingPanel, { buildRankings, presetRange } from "../../src/components/dashboard/SalesRankingPanel.jsx";
 afterEach(cleanup);
 

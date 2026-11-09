@@ -21,6 +21,7 @@ const STRONG = "Tomate azul bajo la lluvia 77";
 function fillRegister(password, confirm = password) {
   fill("Ej: Juan García", "Juan García"); fill("Ej: Distribuidora Lima SAC", "Mi Tienda SAC"); fill("correo@empresa.com", "juan@tienda.pe");
   const pw = screen.getAllByPlaceholderText("••••••••"); fireEvent.change(pw[0], { target: { value: password } }); fireEvent.change(pw[1], { target: { value: confirm } });
+  fireEvent.click(screen.getByRole("checkbox"));   // aceptar Términos y Privacidad (obligatorio al registrarse)
 }
 
 test("REGISTRO con '123456': muestra el motivo y no registra", async () => {

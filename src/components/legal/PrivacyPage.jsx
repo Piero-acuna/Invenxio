@@ -19,7 +19,7 @@ export default function PrivacyPage() {
       <UL>
         <li><strong>Cuenta:</strong> nombre, correo electrónico, contraseña (almacenada cifrada por el proveedor de autenticación), nombre y país de la empresa, rol y permisos de tus empleados. Si inicias sesión con Google, recibimos tu nombre y correo.</li>
         <li><strong>Datos de tu negocio:</strong> productos, inventario, ventas, compras, proveedores, ubicaciones y datos de facturación que tú ingresas. Tú decides qué información de tus clientes y proveedores registras.</li>
-        <li><strong>Pagos:</strong> referencia, monto, fecha y estado del cobro. <em>No</em> recibimos ni guardamos números de tarjeta: los captura directamente la pasarela (Culqi o Mercado Pago).</li>
+        <li><strong>Pagos:</strong> referencia, monto, fecha y estado del cobro. <em>No</em> recibimos ni guardamos números de tarjeta: los captura directamente la pasarela (Culqi).</li>
         <li><strong>Técnicos:</strong> registros de errores y de seguridad (dirección IP en forma resumida/cifrada para limitar abusos, navegador, ruta de la pantalla donde ocurrió un fallo).</li>
         <li><strong>Libro de Reclamaciones:</strong> los datos que completas en la hoja de reclamación.</li>
       </UL>
@@ -37,7 +37,7 @@ export default function PrivacyPage() {
       <H2>4. Encargados y transferencias</H2>
       <P>
         Para operar usamos proveedores que tratan datos por nuestra cuenta: <strong>Supabase</strong> (base de datos y
-        autenticación), <strong>Vercel</strong> (alojamiento de la aplicación), <strong>Culqi</strong> y <strong>Mercado Pago</strong>
+        autenticación), <strong>Vercel</strong> (alojamiento de la aplicación), <strong>Culqi</strong>
         (cobros), <strong>Google</strong> (inicio de sesión opcional) y, si está activo, un servicio de envío de correo para las
         copias de reclamaciones. Algunos de ellos pueden alojar información fuera del Perú; exigimos medidas de
         seguridad adecuadas. También podemos comunicar datos a autoridades cuando la ley lo requiera.

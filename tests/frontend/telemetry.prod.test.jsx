@@ -4,7 +4,7 @@ import test, { beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { render, cleanup } from "@testing-library/react";
 import { logError } from "../../src/utils/logger.js";
-import { reportClientError, setTelemetryToken, __resetTelemetry } from "../../src/utils/telemetry.js";
+import { setTelemetryToken, __resetTelemetry } from "../../src/utils/telemetry.js";
 import ErrorBoundary from "../../src/components/shared/ErrorBoundary.jsx";
 
 const posts = [];

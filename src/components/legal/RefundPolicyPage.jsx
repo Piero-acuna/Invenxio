@@ -45,12 +45,12 @@ export default function RefundPolicyPage() {
       <P>Escríbenos a {LEGAL.email} (o al {LEGAL.telefono}) indicando:</P>
       <UL>
         <li>nombre de tu empresa y correo con el que te registraste;</li>
-        <li>fecha, monto y medio de pago (tarjeta o Yape / Mercado Pago) y, si la tienes, la referencia o captura del cobro;</li>
+        <li>fecha, monto y medio de pago (tarjeta o Yape) y, si la tienes, la referencia o captura del cobro;</li>
         <li>motivo de la solicitud.</li>
       </UL>
       <P>
         Confirmaremos la recepción y te responderemos en un máximo de 5 días hábiles. Si procede, tramitamos la
-        devolución al mismo medio de pago usado, a través de la pasarela (Culqi o Mercado Pago). El abono en tu estado
+        devolución al mismo medio de pago usado, a través de la pasarela (Culqi). El abono en tu estado
         de cuenta depende del banco emisor y puede tardar hasta 15 días hábiles desde que lo procesamos. Al devolverse
         un pago, el acceso correspondiente a esos días se descuenta de tu plan.
       </P>

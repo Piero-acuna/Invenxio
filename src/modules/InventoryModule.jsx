@@ -116,11 +116,11 @@ const WAREHOUSE_IMPORT_EXAMPLE = [
 ];
 import { calcProfit, calcMarginPercent } from "../utils/finance";
 import { getExpirySummary, getExpiryLabel, getExpiryBadgeClass, groupLotsByProduct } from "../utils/expiry";
-import ExpiryLotsEditor, { newEmptyLot } from "../components/shared/ExpiryLotsEditor";
+import ExpiryLotsEditor from "../components/shared/ExpiryLotsEditor";
 import {
   calcUnitsPerCase, buildDefaultPresentations, makePresentationId,
   validatePresentations, deriveLegacyFieldsFromPresentations,
-  getSellablePresentations, toEditablePresentations, qtyInputProps,
+  getSellablePresentations, toEditablePresentations,
 } from "../utils/packaging";
 import PresentationsEditor from "../components/inventory/PresentationsEditor";
 
@@ -129,7 +129,7 @@ import PresentationsEditor from "../components/inventory/PresentationsEditor";
 // ══════════════════════════════════════════════════════════════════════════════
 const InventoryModule = ({
   companyId, userName, canCreate, canEdit, canDelete, canViewFinance, canManageWarehouse,
-  products, loadingProducts: loadingP, suppliers, locations = [], warehouseProducts = [],
+  products, loadingProducts: loadingP, locations = [], warehouseProducts = [],
   expiryLots = [],
 }) => {
   const { companyCurrency } = useAuth();
@@ -144,6 +144,9 @@ const InventoryModule = ({
 
   const [search,          setSearch]          = useState("");
   const [statusFilter,    setStatusFilter]    = useState("Todos");
+  // La tabla pinta de a 100 filas: con catálogos de miles de productos pintar todo congela la pestaña.
+  const ROWS_PER_PAGE = 100;
+  const [pages, setPages] = useState(1);
   const [selectedProductId, setSelectedProdId] = useState(null);
   const selectedProduct = useMemo(
     () => products.find(p => p.id === selectedProductId) ?? null,
@@ -958,12 +961,12 @@ const InventoryModule = ({
       <div className="flex flex-wrap gap-3 items-center">
         <div className="relative flex-1 min-w-56">
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Nombre, SKU o código de barras…"
+          <input value={search} onChange={e => { setSearch(e.target.value); setPages(1); }} placeholder="Nombre, SKU o código de barras…"
             className="w-full pl-9 pr-4 py-2.5 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500 transition-colors" />
         </div>
         <div className="flex gap-1 bg-slate-800 p-1 rounded-lg border border-slate-700">
           {["Todos", ...STOCK_STATUS].map(s => (
-            <button key={s} onClick={() => setStatusFilter(s)}
+            <button key={s} onClick={() => { setStatusFilter(s); setPages(1); }}
               className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${statusFilter === s ? "bg-amber-500 text-slate-900" : "text-slate-400 hover:text-slate-200"}`}>
               {s}
             </button>
@@ -1011,7 +1014,7 @@ const InventoryModule = ({
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((p, idx) => {
+                {filtered.slice(0, pages * ROWS_PER_PAGE).map((p, idx) => {
                   const expirySummary = getExpirySummary(lotsByProduct[p.id]);
                   return (
                   <tr key={p.id} onClick={() => { setSelectedProdId(p.id); setAdjustError(""); setAdjustQty(""); }}
@@ -1050,6 +1053,14 @@ const InventoryModule = ({
                 {filtered.length === 0 && <tr><td colSpan={7} className="text-center py-12 text-slate-500">No se encontraron productos</td></tr>}
               </tbody>
             </table>
+            {filtered.length > pages * ROWS_PER_PAGE && (
+              <div className="p-3 text-center border-t border-slate-700/40">
+                <button onClick={() => setPages(n => n + 1)}
+                  className="text-xs text-amber-400 hover:text-amber-300 font-medium">
+                  Mostrar más ({filtered.length - pages * ROWS_PER_PAGE} restantes)
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -52,9 +52,8 @@ declare
   t text;
 begin
   foreach t in array array[
-    'products', 'product_history', 'product_presentations', 'product_expiry_lots',
+    'products', 'product_history', 'product_expiry_lots',
     'suppliers', 'transactions', 'supplier_sales',
-    'sales', 'sale_items',
     'warehouse_locations', 'warehouse_stock', 'warehouse_movements', 'warehouse_products',
     'invoice_counters'
   ]

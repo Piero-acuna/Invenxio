@@ -23,29 +23,29 @@ create or replace function dleft(ts timestamptz) returns text language sql as $$
 \echo '════ #6  RENOVACIONES: SUMAR, NO REINICIAR ════'
 update public.subscriptions set status='active', plan='monthly', paid_until=now()+interval '10 days' where company_id=:A;
 select 'S1 plan activo con 10 días + pago de 30  -> restan ' || dleft(paid_until) || ' días (esperado ≈40; la lógica vieja daba 30 y perdía 10)'
-  from (select (public.apply_subscription_payment(:A,'culqi','chr_1',6299,'PEN',30)->>'paid_until')::timestamptz as paid_until) x;
+  from (select (public.apply_subscription_payment(:A,'culqi','chr_1',6599,'PEN',30)->>'paid_until')::timestamptz as paid_until) x;
 update public.subscriptions set paid_until=now()-interval '5 days' where company_id=:A;
 select 'S2 plan VENCIDO hace 5 días + pago de 30 -> restan ' || dleft(paid_until) || ' días (esperado ≈30)'
-  from (select (public.apply_subscription_payment(:A,'culqi','chr_2',6299,'PEN',30)->>'paid_until')::timestamp with time zone as paid_until) x;
+  from (select (public.apply_subscription_payment(:A,'culqi','chr_2',6599,'PEN',30)->>'paid_until')::timestamp with time zone as paid_until) x;
 update public.subscriptions set status='trial', plan='trial', trial_ends_at=now()+interval '10 days', paid_until=null where company_id=:A;
-select public.apply_subscription_payment(:A,'culqi','chr_3',6299,'PEN',30) as _ \gset
+select public.apply_subscription_payment(:A,'culqi','chr_3',6599,'PEN',30) as _ \gset
 select 'S3 en TRIAL (10 días) + pago de 30        -> restan ' || dleft(paid_until) || ' días, status=' || status || ' (el trial no se suma: comportamiento sin cambios)' from public.subscriptions where company_id=:A;
 \echo ''
 \echo '── Idempotencia: el MISMO cobro no extiende dos veces (webhooks duplicados) ──'
 select 'S4a reaplicar chr_3 -> already_applied=' || (r->>'already_applied') || ', restan ' || dleft((r->>'paid_until')::timestamptz) || ' días'
-  from (select public.apply_subscription_payment(:A,'culqi','chr_3',6299,'PEN',30) r) x;
+  from (select public.apply_subscription_payment(:A,'culqi','chr_3',6599,'PEN',30) r) x;
 select 'S4b suscripción real sigue en     -> ' || dleft(paid_until) || ' días | filas en el libro para chr_3: ' || (select count(*) from public.subscription_payments where charge_id='chr_3')
   from public.subscriptions where company_id=:A;
-select 'S4c mismo charge_id desde OTRA empresa -> ' || t_role('service_role', null, $$select public.apply_subscription_payment('bbbbbbbb-0000-0000-0000-000000000003','culqi','chr_3',6299,'PEN',30)$$);
+select 'S4c mismo charge_id desde OTRA empresa -> ' || t_role('service_role', null, $$select public.apply_subscription_payment('bbbbbbbb-0000-0000-0000-000000000003','culqi','chr_3',6599,'PEN',30)$$);
 \echo ''
 \echo '── Flujo Culqi: libro "pending" antes de cobrar ──'
-insert into public.subscription_payments(id,company_id,gateway,token_id,amount_cents,currency_code,status) values ('c1000000-0000-0000-0000-000000000001',:A,'culqi','tkn_1',6299,'PEN','pending');
+insert into public.subscription_payments(id,company_id,gateway,token_id,amount_cents,currency_code,status) values ('c1000000-0000-0000-0000-000000000001',:A,'culqi','tkn_1',6599,'PEN','pending');
 select 'S5a mismo token por segunda vez (doble clic / reintento) -> ' || t_role('service_role', null, $$insert into public.subscription_payments(company_id,gateway,token_id,status) values ('aaaaaaaa-0000-0000-0000-000000000001','culqi','tkn_1','pending')$$);
-select public.apply_subscription_payment(:A,'culqi','chr_4',6299,'PEN',30,'c1000000-0000-0000-0000-000000000001') as _ \gset
+select public.apply_subscription_payment(:A,'culqi','chr_4',6599,'PEN',30,'c1000000-0000-0000-0000-000000000001') as _ \gset
 select 'S5b apply con payment_id -> libro: status=' || status || ' charge_id=' || charge_id || ' paid_until_after=+' || dleft(paid_until_after) || 'd' from public.subscription_payments where id='c1000000-0000-0000-0000-000000000001';
-select 'S5c payment_id de otra empresa -> ' || t_role('service_role', null, $$select public.apply_subscription_payment('bbbbbbbb-0000-0000-0000-000000000003','culqi','chr_9',6299,'PEN',30,'c1000000-0000-0000-0000-000000000001')$$);
+select 'S5c payment_id de otra empresa -> ' || t_role('service_role', null, $$select public.apply_subscription_payment('bbbbbbbb-0000-0000-0000-000000000003','culqi','chr_9',6599,'PEN',30,'c1000000-0000-0000-0000-000000000001')$$);
 insert into public.subscription_payments(id,company_id,gateway,token_id,status) values ('c1000000-0000-0000-0000-000000000002',:A,'culqi','tkn_2','refunded');
-select 'S5d cobro ya REEMBOLSADO no activa nada -> ' || t_role('service_role', null, $$select public.apply_subscription_payment('aaaaaaaa-0000-0000-0000-000000000001','culqi','chr_5',6299,'PEN',30,'c1000000-0000-0000-0000-000000000002')$$);
+select 'S5d cobro ya REEMBOLSADO no activa nada -> ' || t_role('service_role', null, $$select public.apply_subscription_payment('aaaaaaaa-0000-0000-0000-000000000001','culqi','chr_5',6599,'PEN',30,'c1000000-0000-0000-0000-000000000002')$$);
 select 'S5e días inválidos (0 y 400) -> ' || t_role('service_role', null, $$select public.apply_subscription_payment('aaaaaaaa-0000-0000-0000-000000000001','culqi','chr_6',1,'PEN',0)$$) || ' / ' || t_role('service_role', null, $$select public.apply_subscription_payment('aaaaaaaa-0000-0000-0000-000000000001','culqi','chr_7',1,'PEN',400)$$);
 
 \echo ''
@@ -80,7 +80,7 @@ select 'P9 UPDATE de la bitácora (incluso superusuario)          -> ' || t_role
 select 'P10 DELETE de la bitácora                                -> ' || t_role('postgres', null, $$delete from public.subscription_audit$$);
 
 \echo ''
-\echo '════ #6c  PAÍS / PASARELA INMUTABLES TRAS PAGAR ════'
+\echo '════ #6c  PAÍS / PASARELA: SOLO PERÚ (0037), TODO CAMBIO SE RECHAZA ════'
 select 'C1 empresa B (sin pagos) cambia país a MX/mercadopago -> ' || t_role('authenticated', :B, $$update public.companies set country='MX', payment_gateway='mercadopago', currency_code='USD', currency_symbol='$' where id='bbbbbbbb-0000-0000-0000-000000000003'$$);
 select 'C2 empresa B vuelve a PE/culqi (aún sin pagos)       -> ' || t_role('authenticated', :B, $$update public.companies set country='PE', payment_gateway='culqi', currency_code='PEN', currency_symbol='S/' where id='bbbbbbbb-0000-0000-0000-000000000003'$$);
 select 'C3 empresa A (YA pagó) intenta cambiar país          -> ' || t_role('authenticated', :A, $$update public.companies set country='US', payment_gateway='mercadopago', currency_code='USD', currency_symbol='$' where id='aaaaaaaa-0000-0000-0000-000000000001'$$);

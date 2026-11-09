@@ -114,7 +114,6 @@ as $$
       where pu.company_id = p_company),
     -- último movimiento de datos
     (select max(created_at) from public.transactions         where company_id = p_company),
-    (select max(created_at) from public.sales                where company_id = p_company),
     (select max(created_at) from public.supplier_sales       where company_id = p_company),
     (select max(created_at) from public.warehouse_movements  where company_id = p_company),
     (select max(created_at) from public.product_history      where company_id = p_company),

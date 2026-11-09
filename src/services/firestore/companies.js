@@ -11,12 +11,10 @@ export const TRIAL_DAYS = 14; // informativo — el valor real vive en create_co
  * una sola función Postgres atómica (create_company). auth.uid() ya debe
  * estar autenticado (se llama justo después de supabase.auth.signUp()).
  */
-export async function createCompany({ companyName, ownerName, ownerEmail, country = "PE" }) {
+export async function createCompany({ companyName, ownerName }) {
   const { data, error } = await supabase.rpc("create_company", {
     p_company_name: companyName,
-    p_country: country,
     p_owner_name: ownerName,
-    p_owner_email: ownerEmail,
   });
   assertNoError(error, "createCompany");
   return data; // companyId (== ownerUid)
@@ -57,17 +55,6 @@ export function subscribeToCompany(companyId, onData) {
 export async function updateCompanyBilling(companyId, billing) {
   const { error } = await supabase.from("companies").update({ billing }).eq("id", companyId);
   assertNoError(error, "updateCompanyBilling");
-}
-
-export async function updateCompanyCountry(companyId, country) {
-  const gateway = country === "PE" ? "culqi" : "mercadopago";
-  const currencyCode = gateway === "culqi" ? "PEN" : "USD";
-  const currencySymbol = gateway === "culqi" ? "S/" : "$";
-  const { error } = await supabase
-    .from("companies")
-    .update({ country, payment_gateway: gateway, currency_code: currencyCode, currency_symbol: currencySymbol })
-    .eq("id", companyId);
-  assertNoError(error, "updateCompanyCountry");
 }
 
 export function subscribeToSubscription(companyId, onData) {

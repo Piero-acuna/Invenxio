@@ -22,6 +22,8 @@ for (const file of tests) {
     setup(b) {
       b.onResolve({ filter: /lib\/supabaseClient$/ }, () => ({ path: path.join(here, "stubs/supabaseClient.js") }));
       b.onResolve({ filter: /services\/firestoreService$/ }, () => ({ path: path.join(here, "stubs/firestoreService.js") }));
+      b.onResolve({ filter: /components\/BarcodeUI$|^\.{1,2}\/BarcodeUI$/ }, () => ({ path: path.join(here, "stubs/BarcodeUI.jsx") }));
+      b.onResolve({ filter: /firestore\/transactions$/ }, () => ({ path: path.join(here, "stubs/transactions.js") }));
       if (!realAuth) b.onResolve({ filter: /contexts\/AuthContext(\.jsx)?$/ }, () => ({ path: path.join(here, "stubs/AuthContext.jsx") }));
       if (file.startsWith("App.")) {   // App.jsx: se sustituyen las pantallas pesadas; ChangePasswordScreen y ErrorBoundary son los reales
         b.onResolve({ filter: /\/InventorySystem$/ }, () => ({ path: path.join(here, "stubs/InventorySystem.jsx") }));

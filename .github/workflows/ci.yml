@@ -27,6 +27,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Lint
+        run: npm run lint
       - run: npm run build
       # Dependencias SOLO de pruebas: no entran en package.json ni en el lockfile del producto.
       - name: Instalar herramientas de prueba
@@ -70,7 +72,35 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run build
+      - name: Build (con las variables que esperan las pruebas)
+        run: npm run build
+        env:
+          VITE_SUPABASE_URL: https://hpabxmdfoogzfnlkedok.supabase.co
+          VITE_SUPABASE_ANON_KEY: anon-test
+          VITE_CULQI_PUBLIC_KEY: pk_test_x
+          VITE_APP_RELEASE: abcdef123456
       - run: npm i --no-save --no-audit --no-fund esbuild puppeteer-core @sparticuz/chromium
       - run: node tests/browser/csp.mjs
       - run: node tests/browser/e2e.mjs
+
+  # Migraciones + lógica SQL (renovaciones, idempotencia, Perú-only, concurrencia real) en Postgres desechable.
+  sql:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pruebas SQL
+        run: |
+          bash tests/sql/run.sh | tee sql.log
+          ! grep -E "ERROR|permitió|PERMITIDO|FALLO" sql.log

@@ -76,7 +76,11 @@ export async function generateInvoicePDF({
   let y = 0;
 
   const serie = (billing?.serie || "F001").toUpperCase();
-  const correlativo = String(invoiceNumber || 1).padStart(6, "0");
+  // Sin correlativo no se emite: antes se imprimía "000001" en silencio y todos los comprobantes salían iguales.
+  if (!Number.isInteger(Number(invoiceNumber)) || Number(invoiceNumber) < 1) {
+    throw new Error("Falta el correlativo del comprobante.");
+  }
+  const correlativo = String(Number(invoiceNumber)).padStart(6, "0");
   const opDate = date ? new Date(`${date}T12:00:00`) : new Date(); // mediodía: evita que un huso horario negativo la corra un día atrás
   const fecha = opDate.toLocaleDateString("es-PE", { day: "2-digit", month: "2-digit", year: "numeric" });
   const isCompra = operationType ? operationType === "compra" : docType === "PROVEEDOR";

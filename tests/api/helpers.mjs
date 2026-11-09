@@ -1,5 +1,6 @@
 // Dobles de prueba para los endpoints /api (sin red, sin Supabase real).
 import { randomUUID } from "node:crypto";
+import { PLAN_AMOUNT_CENTS } from "../../src/config/pricing.js";
 
 export const CID = "7c9e6679-7425-40de-944b-e07fc1f90ae7"; // empresa == uid del Dueño
 export const OTHER = "11111111-2222-4333-8444-555555555555";
@@ -88,7 +89,7 @@ export function makeFetch(o = {}) {
   const fn = async (url, init) => {
     const body = JSON.parse(init.body);
     calls.push({ url, body, auth: init.headers.Authorization });
-    const spec = url.endsWith("/charges") ? (o.charge ?? { status: 201, json: { id: "chr_test_1", amount: 6299, currency_code: "PEN" } })
+    const spec = url.endsWith("/charges") ? (o.charge ?? { status: 201, json: { id: "chr_test_1", amount: PLAN_AMOUNT_CENTS, currency_code: "PEN" } })
                                           : (o.refund ?? { status: 201, json: { id: "ref_test_1" } });
     if (spec.throws) throw new Error(spec.throws);
     return { ok: spec.status >= 200 && spec.status < 300, status: spec.status, json: async () => spec.json };

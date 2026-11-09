@@ -1,7 +1,7 @@
 // /terminos — Términos y Condiciones del servicio
 import LegalLayout, { H2, P, UL, A, ProviderData } from "./LegalLayout";
 import { LEGAL } from "../../config/legal";
-import { PLAN_AMOUNT_SOLES, PLAN_AMOUNT_USD, PLAN_DAYS } from "../../config/pricing";
+import { PLAN_AMOUNT_SOLES, PLAN_DAYS } from "../../config/pricing";
 
 export default function TermsPage() {
   return (
@@ -42,9 +42,9 @@ export default function TermsPage() {
       <H2>5. Plan, precios y pagos</H2>
       <UL>
         <li>El plan es mensual y cada pago otorga {PLAN_DAYS} días de acceso. Si pagas antes de que venza tu plan, los {PLAN_DAYS} días se suman a los que te queden.</li>
-        <li>Precio vigente: <strong>S/ {PLAN_AMOUNT_SOLES.toFixed(2)}</strong> al mes para empresas registradas en Perú (pago con tarjeta o Yape mediante Culqi), y <strong>US$ {PLAN_AMOUNT_USD}</strong> al mes para empresas registradas en otros países (Mercado Pago). El monto exacto se muestra en la pantalla de pago antes de confirmar.</li>
+        <li>Precio vigente: <strong>S/ {PLAN_AMOUNT_SOLES.toFixed(2)}</strong> al mes (pago con tarjeta o Yape mediante Culqi). El servicio se ofrece a empresas registradas en Perú. El monto exacto se muestra en la pantalla de pago antes de confirmar.</li>
         <li><strong>No hay cargos recurrentes automáticos:</strong> cada pago lo inicias tú. Si no pagas, el plan simplemente vence.</li>
-        <li>Los datos de tu tarjeta los procesa directamente la pasarela de pago (Culqi o Mercado Pago). {LEGAL.brand} no almacena números de tarjeta ni códigos de seguridad.</li>
+        <li>Los datos de tu tarjeta los procesa directamente la pasarela de pago (Culqi). {LEGAL.brand} no almacena números de tarjeta ni códigos de seguridad.</li>
         <li>Podemos modificar los precios. El cambio aplica a los pagos posteriores a su publicación y nunca a un periodo ya pagado.</li>
         <li>Los reembolsos se rigen por la <A href="/cambios-y-devoluciones">Política de Cambios y Devoluciones</A>.</li>
       </UL>

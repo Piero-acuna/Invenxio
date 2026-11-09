@@ -259,6 +259,7 @@ const MovementsModule = ({
             total: cartTotal,
             paymentMethod,
             currencySymbol,
+            invoiceNumber,
           });
         } catch (invErr) {
           logError("Error generando comprobante:", invErr);

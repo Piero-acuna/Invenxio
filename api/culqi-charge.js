@@ -1,15 +1,15 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // api/culqi-charge.js        →  POST /api/culqi-charge
 //
-// ÚNICO lugar (junto al webhook de Mercado Pago) que puede marcar una empresa
+// ÚNICO lugar (vía apply_subscription_payment) que puede marcar una empresa
 // como "pagada". Corre en el servidor: necesita CULQI_SECRET_KEY y el cliente
 // service_role de Supabase (la tabla subscriptions no es escribible por el
 // cliente — ver 0002_rls.sql).
 //
 // FLUJO (cada paso existe por una razón; ver auditoría #6):
 //   1. Identidad: el JWT prueba quién es; solo el Dueño paga SU empresa.
-//   2. La empresa debe existir y estar registrada en Perú (Culqi cobra en
-//      soles; el país queda bloqueado tras el primer pago — migración 0030).
+//   2. La empresa debe existir y estar registrada en Perú (Culqi solo afilia
+//      comercios en Perú; Invenxio es solo para empresas peruanas).
 //   3. Se INSERTA el pago como 'pending' en subscription_payments ANTES de
 //      cobrar. Si la base no responde, no se cobra. El token de Culqi es único
 //      en esa tabla: doble clic o reintento con el mismo token → 409, nunca un
@@ -17,8 +17,6 @@
 //   4. Se cobra con Culqi (con timeout). Rechazo de tarjeta → 402. Sin
 //      respuesta / 5xx → resultado DESCONOCIDO: no se activa ni se reembolsa a
 //      ciegas; queda en 'unknown' con la referencia para conciliar.
-//   4b. País (hallazgo #4): Culqi devuelve en el cargo el país del banco emisor y el de la
-//      IP de tokenización. Si NO hay ninguna señal de Perú se reembolsa (ver _countryCheck.js).
 //   5. Cobro confirmado → apply_subscription_payment() (atómica, idempotente,
 //      suma días en vez de reiniciar). Se reintenta si falla.
 //   6. Si tras reintentar no se pudo activar: se verifica que realmente no se
@@ -32,7 +30,6 @@ import { supabaseAdmin, verifyBearerToken } from "./_supabaseAdmin.js";
 import { rateLimited } from "./_rateLimit.js";
 import { applyPayment } from "./_billing.js";
 import { log as structuredLog, notifyCritical } from "./_log.js";
-import { countryEvidence, evaluateCountry, MAX_MISMATCHES_PER_DAY } from "./_countryCheck.js";
 import { PLAN_AMOUNT_CENTS, PLAN_DAYS } from "../src/config/pricing.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -159,28 +156,8 @@ export function createHandler(overrides = {}) {
     if (company.country !== "PE") {
       return res.status(403).json({
         ok: false,
-        error: "Culqi solo cobra a empresas registradas en Perú. Tu empresa usa Mercado Pago (USD).",
+        error: "Invenxio solo está disponible para empresas registradas en Perú.",
       });
-    }
-
-    // 2b. Tope de intentos desde fuera de Perú: cada intento bloqueado cuesta un cobro + reembolso.
-    try {
-      const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
-      const { count, error: capErr } = await admin
-        .from("subscription_payments")
-        .select("id", { count: "exact", head: true })
-        .eq("company_id", companyId)
-        .eq("country_check", "mismatch")
-        .gte("created_at", since);
-      if (capErr) throw capErr;
-      if ((count || 0) >= MAX_MISMATCHES_PER_DAY) {
-        return res.status(403).json({
-          ok: false,
-          error: "Detectamos varios intentos de pago con tarjetas de fuera de Perú. Si tu empresa está fuera de Perú, usa Mercado Pago (USD). Si crees que es un error, contáctanos.",
-        });
-      }
-    } catch (err) {
-      d.log.warn("culqi-charge: no se pudo comprobar el tope de intentos por país (se continúa)", { companyId, err: err?.message || err });
     }
 
     // 3. Libro de pagos: 'pending' ANTES de cobrar -------------------------------
@@ -254,26 +231,11 @@ export function createHandler(overrides = {}) {
     const amountMismatch = charge.amount !== undefined && Number(charge.amount) !== PLAN_AMOUNT_CENTS;
     const currencyMismatch = charge.currency_code !== undefined && charge.currency_code !== "PEN";
 
-    // 4b. País: evidencia que devuelve Culqi dentro del cargo (ver api/_countryCheck.js) ----------
-    let countryBlocked = false;
-    if (chargeId && !amountMismatch && !currencyMismatch) {
-      const evidence = countryEvidence(charge.source);
-      const verdict = evaluateCountry(evidence, String(process.env.COUNTRY_CHECK_MODE || "enforce").toLowerCase());
-      await mark(admin, paymentId, { issuer_country: evidence.issuer, ip_country: evidence.ip, country_check: verdict });
-      if (verdict === "mismatch" || verdict === "monitor") {
-        d.log.warn("culqi-charge: pago sin señal de Perú", { paymentId, companyId, issuer: evidence.issuer, ip: evidence.ip, verdict });
-        await alert("culqi.country_mismatch", { paymentId, companyId, issuer: evidence.issuer, ip: evidence.ip, verdict });
-      }
-      countryBlocked = verdict === "mismatch";
-    }
-
     // 5. Activar (con reintentos; apply es idempotente) --------------------------
     let applied = null;
     let applyErr = null;
     if (!chargeId) {
       applyErr = new Error("Culqi confirmó el cobro sin devolver un id.");
-    } else if (countryBlocked) {
-      applyErr = new Error("country_mismatch: ni el banco emisor ni la IP son de Perú");
     } else if (amountMismatch || currencyMismatch) {
       applyErr = new Error(`El cobro no coincide con el plan (amount=${charge.amount}, currency=${charge.currency_code}).`);
     } else {
@@ -337,14 +299,6 @@ export function createHandler(overrides = {}) {
         charge_id: chargeId,
         error: `No se pudo activar (${applyErr?.message || "error"}); reembolsado automáticamente`.slice(0, 300),
       });
-      if (countryBlocked) {
-        return res.status(403).json({
-          ok: false,
-          refunded: true,
-          reference,
-          error: `Culqi es para empresas de Perú y ni tu tarjeta ni tu conexión parecen de Perú, así que reembolsamos el cobro (ref. ${reference}); puede tardar unos días en reflejarse. Si tu empresa está fuera de Perú, usa Mercado Pago (USD).`,
-        });
-      }
       await alert("culqi.activation_failed_refunded", { paymentId, companyId, chargeId, err: applyErr?.message });
       return res.status(500).json({
         ok: false,
@@ -359,7 +313,7 @@ export function createHandler(overrides = {}) {
       charge_id: chargeId,
       error: `No se pudo activar (${applyErr?.message || "error"}) ni reembolsar`.slice(0, 300),
     });
-    await alert("culqi.refund_failed", { paymentId, companyId, chargeId, reason: countryBlocked ? "country_mismatch" : "activation_failed", err: applyErr?.message });
+    await alert("culqi.refund_failed", { paymentId, companyId, chargeId, reason: "activation_failed", err: applyErr?.message });
     return res.status(500).json({
       ok: false,
       charged: true,
