@@ -21,6 +21,8 @@ import { logAndGetErrorMessage } from "../utils/errors";
 import { validatePassword, generateTempPassword } from "../utils/passwordPolicy";
 import PaywallScreen from "./PaywallScreen";
 import DeviceSettingsModal from "./DeviceSettingsModal";
+import EinvoiceSettings from "./EinvoiceSettings";
+import EinvoiceDocuments from "./EinvoiceDocuments";
 
 // Iconos por grupo de permisos (solo visual, permissions.js se queda sin JSX)
 const GROUP_ICONS = {
@@ -243,7 +245,7 @@ export default function RolePanel({
                 />
               )}
               {tab === "facturacion" && userProfile?.role === "owner" && (
-                <BillingTab billing={billing} onSave={onSaveBilling} />
+                <BillingTab billing={billing} onSave={onSaveBilling} companyId={companyId} />
               )}
               {tab === "soporte" && <SupportTab />}
             </div>
@@ -508,7 +510,7 @@ function EquipoTab({
 }
 
 // ── Pestaña: Facturación (Datos del Dueño para emitir comprobantes) ─────────
-function BillingTab({ billing, onSave }) {
+function BillingTab({ billing, onSave, companyId }) {
   const [form, setForm] = useState(() => ({
     razonSocial: billing?.razonSocial || "",
     ruc:         billing?.ruc         || "",
@@ -577,7 +579,7 @@ function BillingTab({ billing, onSave }) {
     <div className="space-y-3">
       <div className="flex items-start gap-2 p-2.5 bg-sky-500/10 border border-sky-500/30 rounded-lg text-[11px] text-sky-300 leading-snug">
         <Building2 size={13} className="flex-shrink-0 mt-0.5" />
-        Estos datos aparecen en los comprobantes (PDF) que se generan al registrar una venta o al marcar una compra a proveedor como "Entregado". Son comprobantes de uso interno, no facturas electrónicas SUNAT.
+        Estos datos aparecen en los comprobantes (PDF) que se generan al registrar una venta o al marcar una compra a proveedor como "Entregado". Son comprobantes de uso interno; para boletas y facturas con validez SUNAT activa la facturación electrónica más abajo.
       </div>
 
       {error && (
@@ -635,6 +637,9 @@ function BillingTab({ billing, onSave }) {
         {saving ? <RefreshCw size={13} className="animate-spin" /> : saved ? <CheckCircle size={13} /> : <Save size={13} />}
         {saved ? "Guardado" : "Guardar datos de facturación"}
       </button>
+
+      {companyId && <EinvoiceSettings companyId={companyId} />}
+      {companyId && <EinvoiceDocuments companyId={companyId} />}
     </div>
   );
 }

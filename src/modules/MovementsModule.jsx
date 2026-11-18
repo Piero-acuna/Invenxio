@@ -21,6 +21,8 @@ import { formatMoney } from "../utils/currency";
 import { getSellablePresentations, findPresentationByCode } from "../utils/packaging";
 import { groupLotsByProduct, getExpiryStatus, getExpiryBadgeClass } from "../utils/expiry";
 import { logError } from "../utils/logger";
+import { SunatOptions, SunatResult } from "../components/SunatEmitBox";
+import { emitEinvoice, openEinvoicePdf, getEinvoiceStatus } from "../services/sunat";
 
 // ══════════════════════════════════════════════════════════════════════════════
 // MODULE 2 — MOVEMENTS
@@ -150,6 +152,40 @@ const MovementsModule = ({
   }, [products]);
   const [paymentMethod, setPaymentMethod] = useState("Efectivo");
   const [invoiceMsg,   setInvoiceMsg]   = useState("");
+  // ── Facturación electrónica SUNAT (opcional; ver api/sunat.js) ──
+  const NO_SUNAT = { on: false, tipoDoc: "03", numDoc: "", name: "", address: "" };
+  const [sunatEnabled, setSunatEnabled] = useState(false);
+  const [sunatOpts,    setSunatOpts]    = useState(NO_SUNAT);
+  const [sunatState,   setSunatState]   = useState(null); // { status, result, ids, busy }
+  useEffect(() => {
+    let alive = true;
+    if (canSell) getEinvoiceStatus(companyId).then(on => { if (alive) setSunatEnabled(on); });
+    return () => { alive = false; };
+  }, [companyId, canSell]);
+
+  const runSunat = async (ids, opts) => {
+    setSunatState({ status: "emitting", ids, result: null });
+    let result;
+    try {
+      result = await emitEinvoice(companyId, {
+        transactionIds: ids, tipoDoc: opts.tipoDoc,
+        client: { numDoc: opts.numDoc, name: opts.name, address: opts.address },
+      });
+    } catch (err) {
+      result = { ok: false, retryable: true, error: logAndGetErrorMessage(err, "Error al emitir comprobante electrónico:", "No se pudo emitir el comprobante electrónico.") };
+    }
+    setSunatState({ status: "done", ids, result, busy: false });
+    if (result.ok) setSunatOpts(o => ({ ...NO_SUNAT, on: o.on, tipoDoc: o.tipoDoc }));
+  };
+  const retrySunat = () => sunatState?.ids && runSunat(sunatState.ids, sunatOpts);
+  const viewSunatPdf = async () => {
+    const id = sunatState?.result?.document?.id;
+    if (!id) return;
+    setSunatState(s => ({ ...s, busy: true }));
+    try { await openEinvoicePdf(companyId, id); }
+    catch (err) { setSunatState(s => ({ ...s, result: { ...s.result, ok: false, retryable: true, error: logAndGetErrorMessage(err, "Error al abrir el PDF:", "No se pudo abrir el PDF.") } })); }
+    setSunatState(s => (s ? { ...s, busy: false } : s));
+  };
   const [saleError,    setSaleError]    = useState("");
   const [showScanner,  setShowScanner]  = useState(false);
   const [scanFeedback, setScanFeedback] = useState(""); // mensaje tras escanear
@@ -238,11 +274,15 @@ const MovementsModule = ({
     setInvoiceMsg("");
     setSaleError("");
     try {
-      await recordSale(companyId, { cartItems: cart, userName, clientName, paymentMethod });
+      const saleIds = await recordSale(companyId, { cartItems: cart, userName, clientName, paymentMethod });
       setSSuccess(true);
 
+      // ── Comprobante electrónico SUNAT (si el cajero lo pidió) — reemplaza al PDF interno ──
+      const useSunat = sunatEnabled && sunatOpts.on && Array.isArray(saleIds) && saleIds.length > 0;
+      if (useSunat) {
+        runSunat(saleIds, sunatOpts); // no bloquea: el resultado persiste aparte (con reintento)
       // ── Emitir comprobante de venta en PDF (sin terceros) ──
-      if (!billing?.razonSocial) {
+      } else if (!billing?.razonSocial) {
         setInvoiceMsg("Venta guardada, pero no se generó comprobante: completa tus Datos de Facturación en el Panel.");
       } else {
         try {
@@ -555,6 +595,9 @@ const MovementsModule = ({
                   ))}
                 </div>
               </div>
+              {sunatEnabled && !sSuccess && cart.length > 0 && (
+                <SunatOptions value={sunatOpts} onChange={setSunatOpts} total={cartTotal} currencySymbol={currencySymbol} />
+              )}
               <div className="flex justify-between items-center mb-4">
                 <span className="text-slate-400 text-sm">Total</span>
                 <span className="text-2xl font-bold font-mono text-amber-400">{formatMoney(cartTotal, currencySymbol)}</span>
@@ -579,6 +622,14 @@ const MovementsModule = ({
                     className="w-full py-3.5 bg-amber-500 hover:bg-amber-400 disabled:bg-slate-700 disabled:text-slate-500 text-slate-900 font-bold rounded-xl transition-colors flex items-center justify-center gap-2">
                     {sSaving && <Loader2 size={16} className="animate-spin" />}<Zap size={16} />Confirmar Venta y Emitir Comprobante
                   </button>
+                </div>
+              )}
+              {sunatState && (
+                <div className="mt-3 space-y-2">
+                  <SunatResult state={sunatState} onRetry={retrySunat} onPdf={viewSunatPdf} onClose={() => setSunatState(null)} />
+                  {sunatState.status === "done" && sunatState.result && !sunatState.result.ok && !sunatState.result.retryable && (
+                    <SunatOptions value={{ ...sunatOpts, on: true }} onChange={o => setSunatOpts({ ...o, on: true })} total={0} currencySymbol={currencySymbol} />
+                  )}
                 </div>
               )}
             </div>
