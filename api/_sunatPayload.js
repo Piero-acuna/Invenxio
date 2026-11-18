@@ -1,6 +1,6 @@
 // Arma el JSON del comprobante (modelo UBL 2.1 / Greenter que usa APIsPERU) desde las
 // transacciones de una venta. Puro: sin red ni base de datos (se prueba aislado).
-import { lineAmounts, amountInWords, isDni, isRuc, round2, BOLETA_DNI_THRESHOLD } from "../src/utils/sunatValidation.js";
+import { lineAmounts, amountInWords, isDni, isRuc, round2, BOLETA_DNI_THRESHOLD } from "./_sunatValidation.js";
 
 const CLIENT_DOC_CODE = { DNI: "1", RUC: "6", SIN: "0" };
 

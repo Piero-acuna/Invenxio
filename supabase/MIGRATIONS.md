@@ -17,4 +17,5 @@
 - `0043_einvoice_direct_sunat.sql`: proveedor `sunat`, credenciales cifradas (`sol_*`, `cert_*`), y `provider/xml_signed/cdr_xml` en `electronic_documents`. Aplicada en producción.
 - **0044_einvoice_notes_voids** — electronic_documents admite tipo 07/08/RA/RC y estado `voided`; columnas ref_document_id, ref_number, reason_code, reason, ticket. Aplicada en vivo.
 - **0045_einvoice_audit_fixes** — índice sobre ref_document_id (reemplaza el parcial de 0044), índice único que impide dos bajas/resúmenes abiertos del mismo comprobante, columnas generadas has_xml/has_cdr. Aplicada en vivo.
+- **0046_restore_touch_company_activity** — devuelve EXECUTE a `authenticated` en touch_company_activity() (0038 lo había quitado y el latido de actividad del navegador daba 403). Aplicada en vivo.
 

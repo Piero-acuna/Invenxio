@@ -328,3 +328,12 @@ test("status: el cajero ve solo si está activa; sin permiso → 403; sin config
   assert.equal((await setup(mkEmp(false)).call({ action: "status", companyId: CID })).statusCode, 403);
   assert.equal((await setup({ settings: null }).call({ action: "status", companyId: CID })).body.enabled, false);
 });
+
+test("api/_sunatValidation.js es copia exacta de src/utils/sunatValidation.js (api no importa fuera de api/)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const strip = (s) => s.split("\n").filter((l) => !l.startsWith("// COPIA de") && !l.startsWith("// (no importar")).join("\n");
+  assert.equal(strip(readFileSync(new URL("../../api/_sunatValidation.js", import.meta.url), "utf8")), readFileSync(new URL("../../src/utils/sunatValidation.js", import.meta.url), "utf8"));
+  for (const f of ["sunat.js", "_sunatPayload.js", "_sunatPdf.js", "_ubl.js", "_ublDocs.js"]) {
+    assert.doesNotMatch(readFileSync(new URL(`../../api/${f}`, import.meta.url), "utf8"), /from "\.\.\/src\//, `${f} importa de src/`);
+  }
+});

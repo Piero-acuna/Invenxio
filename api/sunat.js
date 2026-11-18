@@ -25,12 +25,10 @@ import { rateLimited } from "./_rateLimit.js";
 import { log as structuredLog } from "./_log.js";
 import { emitInvoice, renderPdf } from "./_apisperu.js";
 import { buildInvoicePayload, resolveClient, saleTotal, limaIso } from "./_sunatPayload.js";
-import { emitDirect, submitSummary, checkTicket } from "./_sunatDirect.js";
 import { CREDIT_REASONS, DEBIT_REASONS, FULL_COPY_REASONS, summaryId } from "./_ublDocs.js";
-import { renderDirectPdf } from "./_sunatPdf.js";
 import { loadPfx } from "./_sign.js";
 import { encryptSecret, encryptionConfigured } from "./_crypto.js";
-import { isRuc, round2 } from "../src/utils/sunatValidation.js";
+import { isRuc, round2 } from "./_sunatValidation.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PENDING_STALE_MS = 2 * 60_000;
@@ -53,6 +51,17 @@ function summary(doc, extra = {}) {
   };
 }
 
+// El emisor directo arrastra firma digital, ZIP, SOAP y PDF (xml-crypto, node-forge, jspdf…).
+// Se carga SOLO cuando se usa: si una de esas librerías no arranca en el servidor, falla esa
+// acción con un error claro en los logs, en vez de tumbar todo /api/sunat (FUNCTION_INVOCATION_FAILED).
+const direct = () => import("./_sunatDirect.js");
+const lazyDirect = {
+  emitDirect: async (...a) => (await direct()).emitDirect(...a),
+  submitSummary: async (...a) => (await direct()).submitSummary(...a),
+  checkTicket: async (...a) => (await direct()).checkTicket(...a),
+  pdfDirect: async (...a) => (await import("./_sunatPdf.js")).renderDirectPdf(...a),
+};
+
 export function createHandler(overrides = {}) {
   const d = {
     getAdmin: supabaseAdmin,
@@ -61,12 +70,12 @@ export function createHandler(overrides = {}) {
     fetchFn: (...args) => fetch(...args),
     emit: emitInvoice,
     pdf: renderPdf,
-    emitDirect,
-    pdfDirect: renderDirectPdf,
+    emitDirect: lazyDirect.emitDirect,
+    pdfDirect: lazyDirect.pdfDirect,
     now: () => new Date(),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
-    submitSummary,
-    checkTicket,
+    submitSummary: lazyDirect.submitSummary,
+    checkTicket: lazyDirect.checkTicket,
     log: structuredLog,
     ...overrides,
   };
