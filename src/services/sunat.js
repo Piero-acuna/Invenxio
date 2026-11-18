@@ -16,6 +16,11 @@ async function post(body, { raw = false } = {}) {
   return data;
 }
 
+/** Borra la configuración SUNAT (RUC, SOL, certificado, token). Los comprobantes emitidos se conservan. */
+export async function deleteEinvoiceSettings(companyId) {
+  return (await post({ action: "settings_delete", companyId })).settings;
+}
+
 /** ¿Hay facturación electrónica activa para esta empresa? (cualquier usuario que pueda vender) */
 export async function getEinvoiceStatus(companyId) {
   try { return (await post({ action: "status", companyId })).enabled === true; } catch { return false; }

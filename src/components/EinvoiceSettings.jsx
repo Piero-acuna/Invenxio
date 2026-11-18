@@ -1,7 +1,7 @@
 // Configuración de facturación electrónica SUNAT (solo Dueño). Vive dentro de Panel → Facturación.
 import { useEffect, useState } from "react";
-import { FileCheck2, Save, RefreshCw, CheckCircle, AlertCircle } from "lucide-react";
-import { getEinvoiceSettings, saveEinvoiceSettings } from "../services/sunat";
+import { FileCheck2, Save, RefreshCw, CheckCircle, AlertCircle, Trash2 } from "lucide-react";
+import { getEinvoiceSettings, saveEinvoiceSettings, deleteEinvoiceSettings } from "../services/sunat";
 import { logAndGetErrorMessage } from "../utils/errors";
 import { isRuc } from "../utils/sunatValidation";
 
@@ -27,6 +27,7 @@ export default function EinvoiceSettings({ companyId }) {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
+  const [confirmDel, setConfirmDel] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -51,6 +52,18 @@ export default function EinvoiceSettings({ companyId }) {
     };
     reader.onerror = () => setError("No se pudo leer el archivo del certificado.");
     reader.readAsDataURL(file);
+  }
+
+  async function handleDelete() {
+    setSaving(true); setError("");
+    try {
+      const s = await deleteEinvoiceSettings(companyId);
+      setForm({ ...EMPTY, ...s, apiToken: "", solPassword: "", certificate: "", certPassword: "" });
+      setConfirmDel(false); setSaved(false);
+    } catch (err) {
+      setError(logAndGetErrorMessage(err, "Error al borrar la configuración SUNAT:", "No se pudo borrar la configuración."));
+    }
+    setSaving(false);
   }
 
   async function handleSave() {
@@ -157,6 +170,20 @@ export default function EinvoiceSettings({ companyId }) {
         {saving ? <RefreshCw size={13} className="animate-spin" /> : saved ? <CheckCircle size={13} /> : <Save size={13} />}
         {saved ? "Guardado" : "Guardar facturación electrónica"}
       </button>
+      {!confirmDel ? (
+        <button onClick={() => setConfirmDel(true)} disabled={saving}
+          className="w-full flex items-center justify-center gap-1.5 py-2 text-[11px] text-red-400 hover:text-red-300 border border-red-500/30 hover:border-red-500/50 rounded-lg transition-colors">
+          <Trash2 size={12} /> Borrar configuración SUNAT
+        </button>
+      ) : (
+        <div role="alertdialog" aria-label="Confirmar borrado" className="p-2.5 bg-red-500/10 border border-red-500/30 rounded-lg space-y-2">
+          <p className="text-[11px] text-red-300 leading-snug">Se borrarán el RUC, usuario y clave SOL, certificado y token guardados. Los comprobantes ya emitidos se conservan.</p>
+          <div className="flex gap-2">
+            <button onClick={handleDelete} disabled={saving} className="flex-1 py-2 bg-red-500 hover:bg-red-400 disabled:bg-slate-700 text-white text-xs font-semibold rounded-lg">Sí, borrar</button>
+            <button onClick={() => setConfirmDel(false)} className="px-3 py-2 text-xs text-slate-400 hover:text-slate-200">Cancelar</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

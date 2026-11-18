@@ -13,7 +13,7 @@ import {
   Crown, Shield, RefreshCw, AlertCircle, CheckCircle, CheckCircle2, CreditCard,
   Power, PowerOff, ChevronDown, Settings2, Save, Receipt, Building2,
   Package, BarChart2, Warehouse, Truck, Sliders, Zap, Loader2,
-  ScanBarcode, LifeBuoy, MessageCircle, Instagram, Copy, ExternalLink,
+  ScanBarcode, LifeBuoy, MessageCircle, Instagram, Copy, ExternalLink, Trash2
 } from "lucide-react";
 import { SUPPORT, supportLinks } from "../config/support";
 import { PERMISSION_GROUPS, defaultPermissions, getEffectivePermissions } from "../config/permissions";
@@ -517,7 +517,7 @@ function BillingTab({ billing, onSave, companyId }) {
     direccion:   billing?.direccion   || "",
     telefono:    billing?.telefono    || "",
     email:       billing?.email       || "",
-    serie:       billing?.serie       || "F001",
+    serie:       billing?.serie       ?? "F001",
     printFormat: billing?.printFormat || "a4",
   }));
   const [saving,  setSaving]  = useState(false);
@@ -544,7 +544,7 @@ function BillingTab({ billing, onSave, companyId }) {
         direccion:   billing?.direccion   || "",
         telefono:    billing?.telefono    || "",
         email:       billing?.email       || "",
-        serie:       billing?.serie       || "F001",
+        serie:       billing?.serie       ?? "F001",
         printFormat: billing?.printFormat || "a4",
       });
     }
@@ -555,6 +555,19 @@ function BillingTab({ billing, onSave, companyId }) {
     setForm(f => ({ ...f, [key]: value }));
     setDirty(true);
     setSaved(false);
+  }
+
+  const [confirmClear, setConfirmClear] = useState(false);
+  async function handleClear() {
+    setError(""); setSaving(true);
+    const empty = { razonSocial: "", ruc: "", direccion: "", telefono: "", email: "", serie: "", printFormat: "a4" };
+    try {
+      await onSave(empty);
+      setForm(empty); setDirty(false); setSaved(false); setConfirmClear(false);
+    } catch (err) {
+      setError(logAndGetErrorMessage(err, "Error al borrar datos de facturación:", "No se pudieron borrar los datos."));
+    }
+    setSaving(false);
   }
 
   async function handleSave() {
@@ -637,6 +650,20 @@ function BillingTab({ billing, onSave, companyId }) {
         {saving ? <RefreshCw size={13} className="animate-spin" /> : saved ? <CheckCircle size={13} /> : <Save size={13} />}
         {saved ? "Guardado" : "Guardar datos de facturación"}
       </button>
+      {!confirmClear ? (
+        <button onClick={() => setConfirmClear(true)} disabled={saving}
+          className="w-full flex items-center justify-center gap-1.5 py-2 text-[11px] text-red-400 hover:text-red-300 border border-red-500/30 hover:border-red-500/50 rounded-lg transition-colors">
+          <Trash2 size={12} /> Borrar datos de facturación
+        </button>
+      ) : (
+        <div role="alertdialog" aria-label="Confirmar borrado" className="p-2.5 bg-red-500/10 border border-red-500/30 rounded-lg space-y-2">
+          <p className="text-[11px] text-red-300 leading-snug">Se vaciarán razón social, RUC, serie, dirección, teléfono y email de tus comprobantes. Hasta que los vuelvas a llenar, los PDF saldrán como "Mi Empresa".</p>
+          <div className="flex gap-2">
+            <button onClick={handleClear} disabled={saving} className="flex-1 py-2 bg-red-500 hover:bg-red-400 disabled:bg-slate-700 text-white text-xs font-semibold rounded-lg">Sí, borrar</button>
+            <button onClick={() => setConfirmClear(false)} className="px-3 py-2 text-xs text-slate-400 hover:text-slate-200">Cancelar</button>
+          </div>
+        </div>
+      )}
 
       {companyId && <EinvoiceSettings companyId={companyId} />}
       {companyId && <EinvoiceDocuments companyId={companyId} />}

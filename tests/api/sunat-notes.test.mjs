@@ -111,6 +111,7 @@ function mkApi(o = {}) {
   class Q {
     constructor(t) { this.t = t; this.f = []; }
     select() { return this; } eq(k, v) { this.f.push((r) => r[k] === v); return this; } in(k, vs) { this.f.push((r) => vs.includes(r[k])); return this; }
+    delete() { this.op = "d"; return this; }
     overlaps(k, vs) { this.f.push((r) => (r[k] || []).some((x) => vs.includes(x))); return this; }
     insert(row) { this.op = "i"; this.row = row; return this; } update(x) { this.op = "u"; this.obj = x; return this; }
     single() { this.one = true; return this; } maybeSingle() { this.one = true; return this; }
@@ -123,6 +124,7 @@ function mkApi(o = {}) {
         rows.push(r); return { data: r, error: null };
       }
       const m = rows.filter((r) => this.f.every((fn) => fn(r)));
+      if (this.op === "d") { m.forEach((r) => rows.splice(rows.indexOf(r), 1)); return { data: null, error: null }; }
       if (this.op === "u") { m.forEach((r) => Object.assign(r, this.obj)); return { data: null, error: null }; }
       return { data: this.one ? (m[0] ?? null) : m, error: null };
     }
@@ -252,4 +254,12 @@ test("emitir sobre una venta cuyo comprobante ya fue dado de baja: 409, no reuti
   a.db.transactions.push({ id: tx, company_id: CID, type: "venta", product: "X", sku: "X", qty: 1, total: 10 });
   const r = await a.call({ action: "emit", companyId: CID, tipoDoc: "01", transactionIds: [tx], client: { numDoc: "20100070970", name: "ACME SAC" } });
   assert.equal(r.statusCode, 409); assert.match(r.body.error, /dado de baja/); assert.equal(a.calls.emit.length, 0);
+});
+
+test("settings_delete: borra la configuración (credenciales) sin tocar comprobantes; solo Dueño", async () => {
+  const a = mkApi();
+  const r = await a.call({ action: "settings_delete", companyId: CID });
+  assert.equal(r.body.ok, true); assert.equal(r.body.settings.hasCertificate, false); assert.equal(r.body.settings.ruc, "");
+  assert.equal(a.db.einvoice_settings.length, 0); assert.equal(a.db.electronic_documents.length, 2, "los comprobantes se conservan");
+  assert.equal((await mkApi({ role: "employee" }).call({ action: "settings_delete", companyId: CID })).statusCode, 403);
 });

@@ -5,6 +5,7 @@
 //   status         (quien puede vender) → { enabled, environment }
 //   settings_get   (Dueño)  → configuración sin el token (solo `hasToken`)
 //   settings_save  (Dueño)  → guarda configuración / token del proveedor
+//   settings_delete (Dueño) → borra la configuración (credenciales incluidas); no toca comprobantes emitidos
 //   emit           (Dueño o quien puede vender) → emite el comprobante de una venta
 //   pdf            (Dueño o quien puede vender) → PDF del comprobante emitido
 //   xml            (Dueño) → XML firmado / CDR
@@ -539,7 +540,7 @@ export function createHandler(overrides = {}) {
       const b = req.body || {};
       const { action, companyId } = b;
       if (!UUID_RE.test(String(companyId || ""))) return res.status(400).json({ ok: false, error: "Empresa no válida." });
-      if (!["status", "settings_get", "settings_save", "emit", "pdf", "xml", "note", "void", "check_status"].includes(action)) {
+      if (!["status", "settings_get", "settings_save", "settings_delete", "emit", "pdf", "xml", "note", "void", "check_status"].includes(action)) {
         return res.status(400).json({ ok: false, error: "Acción no válida." });
       }
 
@@ -552,7 +553,7 @@ export function createHandler(overrides = {}) {
       }
       const isOwner = profile.role === "owner";
       const canSell = isOwner || profile.permissions?.registrar_ventas === true;
-      if ((action === "settings_get" || action === "settings_save") && !isOwner) {
+      if ((action === "settings_get" || action === "settings_save" || action === "settings_delete") && !isOwner) {
         return res.status(403).json({ ok: false, error: "Solo el Dueño puede configurar la facturación electrónica." });
       }
       if (action === "xml" && !isOwner) {
@@ -577,6 +578,14 @@ export function createHandler(overrides = {}) {
         return res.status(200).json({ ok: true, enabled: isReady(s), environment: s?.environment || "beta" });
       }
       if (action === "settings_get") return res.status(200).json({ ok: true, settings: publicSettings(await loadSettings(admin, companyId)) });
+      if (action === "settings_delete") {
+        // Borra RUC, usuario/clave SOL, certificado y token. NO toca los comprobantes ya emitidos
+        // (libro electronic_documents) ni los correlativos: la numeración continúa si se vuelve a configurar.
+        const del = await admin.from("einvoice_settings").delete().eq("company_id", companyId);
+        if (del.error) throw del.error;
+        d.log.info("sunat: configuración borrada", { companyId });
+        return res.status(200).json({ ok: true, settings: publicSettings(null) });
+      }
       if (action === "settings_save") return res.status(200).json({ ok: true, settings: await saveSettings(admin, companyId, b) });
       if (action === "pdf") return await pdf(admin, companyId, b, res);
       if (action === "xml") return await xmlFile(admin, companyId, b, res);
