@@ -159,8 +159,13 @@ const MovementsModule = ({
   const [sunatState,   setSunatState]   = useState(null); // { status, result, ids, busy }
   useEffect(() => {
     let alive = true;
-    if (canSell) getEinvoiceStatus(companyId).then(on => { if (alive) setSunatEnabled(on); });
-    return () => { alive = false; };
+    const check = () => { if (canSell) getEinvoiceStatus(companyId).then(on => { if (alive) setSunatEnabled(on); }); };
+    check();
+    // Si el Dueño activa la facturación electrónica en el Panel, se refleja al volver a esta pestaña (sin recargar).
+    const onVisible = () => { if (document.visibilityState === "visible") check(); };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", check);
+    return () => { alive = false; document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("focus", check); };
   }, [companyId, canSell]);
 
   const runSunat = async (ids, opts) => {
@@ -620,7 +625,7 @@ const MovementsModule = ({
                   )}
                   <button onClick={handleSale} disabled={cart.length === 0 || sSaving}
                     className="w-full py-3.5 bg-amber-500 hover:bg-amber-400 disabled:bg-slate-700 disabled:text-slate-500 text-slate-900 font-bold rounded-xl transition-colors flex items-center justify-center gap-2">
-                    {sSaving && <Loader2 size={16} className="animate-spin" />}<Zap size={16} />Confirmar Venta y Emitir Comprobante
+                    {sSaving && <Loader2 size={16} className="animate-spin" />}<Zap size={16} />{sunatEnabled ? (sunatOpts.on ? `Confirmar Venta y Emitir ${sunatOpts.tipoDoc === "01" ? "Factura" : "Boleta"} Electrónica SUNAT` : "Confirmar Venta y Emitir Comprobante interno") : "Confirmar Venta y Emitir Comprobante"}
                   </button>
                 </div>
               )}
