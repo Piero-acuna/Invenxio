@@ -8,28 +8,25 @@
 // las 4 vistas (lista, venta, compra, detalle, formulario) son componentes
 // de presentación bajo src/components/suppliers/ que solo reciben props.
 // ─────────────────────────────────────────────────────────────────────────────
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { Plus } from "lucide-react";
 import {
   addSupplier, updateSupplier, deleteSupplier,
-  recordWarehousePurchase, recordPurchase,
+  recordWarehousePurchase, recordPurchase, listPurchaseLots,
   updateSupplierSaleStatus, sellWarehouseToSupplier, cancelSupplierSale,
-  addProduct, addWarehouseProduct, updateWarehouseProduct,
-  cleanupZeroStockProductDuplicates, cleanupZeroStockWarehouseDuplicates,
   getNextInvoiceNumber,
 } from "../services/firestoreService";
 import { exportToExcel } from "../utils/exportExcel";
 import { emitReceiptDocument } from "../utils/emitReceiptDocument";
+import { emitEinvoice, openEinvoicePdf, getEinvoiceStatus } from "../services/sunat";
 import { logAndGetErrorMessage } from "../utils/errors";
 import { logError } from "../utils/logger";
-import {
-  getBaseProductName, buildDuplicateProductName,
-  buildCostVsPriceNote, appendDescriptionNote,
-} from "../utils/productDuplicates";
+import { analyzeCostChange } from "../utils/costVariation";
 import { useCollection } from "../hooks/useCollection";
 import SupplierListTab from "../components/suppliers/SupplierListTab";
 import SupplierSaleTab from "../components/suppliers/SupplierSaleTab";
 import SupplierPurchaseTab from "../components/suppliers/SupplierPurchaseTab";
+import PurchaseCostAlert from "../components/suppliers/PurchaseCostAlert";
 import SupplierDetailModal from "../components/suppliers/SupplierDetailModal";
 import SupplierFormModal from "../components/suppliers/SupplierFormModal";
 import ConfirmDialog from "../components/shared/ConfirmDialog";
@@ -45,7 +42,7 @@ const SuppliersModule = ({
   suppliers, loadingSuppliers: loadingSup,
   supplierSales, loadingSupplierSales: loadingSS,
   warehouseProducts, warehouseStock, warehouseLocations,
-  products = [],
+  products = [], canEditProductPrice = false, canEditWarehousePrice = false,
 }) => {
   const { companyCurrency } = useAuth();
   const currencySymbol = companyCurrency.currencySymbol;
@@ -82,6 +79,46 @@ const SuppliersModule = ({
   const [saveError,    setSaveError]   = useState("");
 
   const [ssForm,    setSsForm]    = useState({ supplier: "", product: null, productSearch: "", locationId: "", qty: "", unitPrice: "", note: "", status: "Entregado" });
+  // ── Facturación electrónica SUNAT en "Venta a proveedor" (ver api/sunat.js, source "supplier_sale") ──
+  const NO_SUNAT = { on: false, tipoDoc: "01", numDoc: "", name: "", address: "" };
+  const [sunatEnabled, setSunatEnabled] = useState(false);
+  const [sunatOpts,    setSunatOpts]    = useState(NO_SUNAT);
+  const [sunatState,   setSunatState]   = useState(null);
+  useEffect(() => {
+    let alive = true;
+    const check = () => { if (canManageSuppliers) getEinvoiceStatus(companyId).then(on => { if (alive) setSunatEnabled(on); }); };
+    check();
+    const onVisible = () => { if (document.visibilityState === "visible") check(); };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", check);
+    return () => { alive = false; document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("focus", check); };
+  }, [companyId, canManageSuppliers]);
+  // Al elegir proveedor se rellenan RUC / razón social / dirección del cliente del comprobante.
+  useEffect(() => {
+    const sup = suppliers.find(x => x.name === ssForm.supplier);
+    if (sup) setSunatOpts(o => ({ ...o, numDoc: String(sup.ruc || "").replace(/\D/g, ""), name: sup.name || "", address: sup.address || "" }));
+  }, [ssForm.supplier, suppliers]);
+  const runSunat = async (saleId, opts) => {
+    setSunatState({ status: "emitting", saleId, result: null });
+    let result;
+    try {
+      result = await emitEinvoice(companyId, {
+        source: "supplier_sale", saleId, tipoDoc: opts.tipoDoc,
+        client: { numDoc: opts.numDoc, name: opts.name, address: opts.address },
+      });
+    } catch (err) {
+      result = { ok: false, retryable: true, error: logAndGetErrorMessage(err, "Error al emitir comprobante electrónico:", "No se pudo emitir el comprobante electrónico.") };
+    }
+    setSunatState({ status: "done", saleId, result, busy: false });
+  };
+  const viewSunatPdf = async () => {
+    const id = sunatState?.result?.document?.id;
+    if (!id) return;
+    setSunatState(st => ({ ...st, busy: true }));
+    try { await openEinvoicePdf(companyId, id); }
+    catch (err) { setSunatState(st => ({ ...st, result: { ...st.result, ok: false, retryable: true, error: logAndGetErrorMessage(err, "Error al abrir el PDF:", "No se pudo abrir el PDF.") } })); }
+    setSunatState(st => (st ? { ...st, busy: false } : st));
+  };
   const [ssSaving,  setSsSaving]  = useState(false);
   const [ssSuccess, setSsSuccess] = useState(false);
   const [ssError,   setSsError]   = useState("");
@@ -101,6 +138,7 @@ const SuppliersModule = ({
   const [pSuccess, setPSuccess] = useState(false);
   const [pError,   setPError]   = useState("");
   const [pMsg,     setPMsg]     = useState("");
+  const [costAlert, setCostAlert] = useState(null); // { info, resolve } — alerta de variación de costo
   // "Por Empaque" y "Por Kg" buscan en el catálogo de ALMACÉN
   // (warehouseProducts) — la compra entra como stock de almacén, en una
   // ubicación. Se filtra por unitType para que cada modo solo ofrezca los
@@ -114,6 +152,14 @@ const SuppliersModule = ({
         .filter(p => p.name?.toLowerCase().includes(pForm.productSearch.toLowerCase()))
     : [];
 
+  // Alerta de variación de costo: devuelve una promesa que resuelve con la decisión del
+  // usuario ({ newPrice: number|null }) o null si cancela la compra.
+  const askCostDecision = (info) => new Promise(resolve => setCostAlert({ info, resolve }));
+  const resolveCostAlert = (decision) => {
+    costAlert?.resolve(decision);
+    setCostAlert(null);
+  };
+
   const handleSupplierPurchase = async () => {
     setPError(""); setPMsg("");
     if (!pForm.supplier || !pForm.product || !pForm.packCount || !pForm.unitCost) return;
@@ -123,130 +169,67 @@ const SuppliersModule = ({
       const sup  = suppliers.find(s => s.name === pForm.supplier);
       const qty  = Number(pForm.packCount);
       const cost = Number(pForm.unitCost);
-      // Nombre "de familia" del producto elegido — si ya era en sí mismo un
-      // duplicado por costo (ej. "Coca Cola 500ml (S/ 3.20)"), esto lo
-      // vuelve a llevar a "Coca Cola 500ml" para poder agrupar/limpiar a
-      // TODAS sus variantes, no solo a la elegida ahora mismo.
-      const baseName = getBaseProductName(pForm.product.name);
+      const isStore = pForm.buyMode === "unidad";
+      const unitLabel = isStore ? "unidad" : (pForm.product.packName || "empaque");
+      const price = Number(isStore ? pForm.product.price : pForm.product.unitPrice) || 0;
 
-      if (pForm.buyMode === "unidad") {
+      // Cada compra es un LOTE con su propio costo (purchase_lots): el stock anterior no se
+      // toca. Se compara contra el costo del último lote (o el costo registrado del producto).
+      let baseline = Number(pForm.product.cost) || 0;
+      try {
+        const lots = await listPurchaseLots(companyId, { catalog: isStore ? "inventario" : "almacen", productId: pForm.product.id, limit: 1 });
+        if (lots[0]?.unitCost != null) baseline = Number(lots[0].unitCost);
+      } catch (lotErr) {
+        logError("No se pudo leer el último lote de compra:", lotErr);
+      }
+      const analysis = analyzeCostChange({ baseline, newCost: cost, price });
+      let newPrice = null;
+      if (analysis.changed) {
+        const decision = await askCostDecision({
+          productName: pForm.product.name, unitLabel, baseline, newCost: cost, price, analysis,
+          canEditPrice: isStore ? canEditProductPrice : canEditWarehousePrice,
+        });
+        if (!decision) { setPSaving(false); return; } // canceló: no se registra nada
+        newPrice = decision.newPrice;
+      }
+      const costMsg = analysis.changed
+        ? `Compra registrada como lote nuevo a ${formatMoney(cost, currencySymbol)} (antes ${formatMoney(baseline, currencySymbol)}, ${analysis.direction === "up" ? "+" : "−"}${Math.abs(analysis.pct).toFixed(1)}%).`
+        : `Compra registrada a ${formatMoney(cost, currencySymbol)} por ${unitLabel}.`;
+      const priceMsg = newPrice != null ? ` Precio de venta actualizado a ${formatMoney(newPrice, currencySymbol)}.` : (analysis.changed && price > 0 ? " Precio de venta sin cambios." : "");
+      const msg = `${costMsg}${priceMsg}`;
+
+      if (isStore) {
         // ── Compra por unidad → INVENTARIO (tienda) ──────────────────────
-        // Si el costo no coincide con el que ya tenía el producto, se crea
-        // un producto de inventario nuevo (mismo criterio que "Por
-        // Empaque" en Almacén) en vez de sobrescribir el costo del
-        // existente — así no se mezclan compras a costos distintos bajo el
-        // mismo registro, y la descripción queda anotando si ese costo
-        // nuevo deja o no margen contra el precio de venta vigente.
-        let targetProduct = pForm.product;
-        let msg = "";
-        const storedCost = pForm.product.cost != null ? Number(pForm.product.cost) : 0;
-
-        if (!storedCost) {
-          // Sin costo previo real (0 o null) — primera compra de este
-          // producto: no hace falta duplicar, solo se registra la compra
-          // (record_purchase ya deja cost = este costo en products).
-          msg = `Compra registrada: ${qty} unidades de "${pForm.product.name}" a ${formatMoney(cost, currencySymbol)} c/u.`;
-        } else if (Math.round(storedCost * 100) !== Math.round(cost * 100)) {
-          const newName = buildDuplicateProductName(baseName, cost, currencySymbol);
-          const costNote = buildCostVsPriceNote(cost, pForm.product.price, currencySymbol);
-          const newDescription = appendDescriptionNote(pForm.product.description, costNote);
-          const newProductId = await addProduct(companyId, {
-            name: newName,
-            sku: pForm.product.sku || "",
-            description: newDescription,
-            category: pForm.product.category || "",
-            price: Number(pForm.product.price) || 0,
-            cost,
-            stock: 0,
-            minStock: pForm.product.minStock ?? 0,
-            packQty: pForm.product.packQty || null,
-          });
-          targetProduct = { id: newProductId, name: newName, sku: pForm.product.sku, description: newDescription };
-          msg = `⚠️ El costo ingresado (${formatMoney(cost, currencySymbol)}) no coincide con el registrado para "${pForm.product.name}" (${formatMoney(storedCost, currencySymbol)}). Se creó un nuevo producto de inventario: "${newName}" y la compra se registró ahí.${costNote ? ` ${costNote}` : ""}`;
-        } else {
-          msg = `✅ El costo coincide con el registrado (${formatMoney(cost, currencySymbol)} por unidad).`;
-        }
-
         const total = qty * cost;
         await recordPurchase(companyId, {
           supplierId: sup?.id || "", supplierName: pForm.supplier,
-          productId: targetProduct.id, productName: targetProduct.name, sku: targetProduct.sku || "",
-          description: targetProduct.description || pForm.product.description || "",
-          qty, unitCost: cost, total, note: pForm.note, userName,
+          productId: pForm.product.id, productName: pForm.product.name, sku: pForm.product.sku || "",
+          description: pForm.product.description || "",
+          qty, unitCost: cost, total, note: pForm.note, userName, newPrice,
         });
-
-        // Si alguna variante hermana de este producto se quedó en 0 stock
-        // (por esta compra apuntando a la otra variante, o por ventas
-        // previas), se borra permanentemente — solo si otra variante
-        // (la que se acaba de comprar, u otra) sigue con stock.
-        try {
-          const removed = await cleanupZeroStockProductDuplicates(companyId, baseName);
-          if (removed > 0) msg += ` Se eliminó permanentemente ${removed} producto${removed === 1 ? "" : "s"} duplicado${removed === 1 ? "" : "s"} de "${baseName}" que se había${removed === 1 ? "" : "n"} quedado en 0 stock.`;
-        } catch (cleanupErr) {
-          logError("Error limpiando duplicados de inventario sin stock:", cleanupErr);
-        }
-
         setPSuccess(true);
         setPMsg(msg);
         await emitInvoice({
           partyName: pForm.supplier,
-          items: [{ name: targetProduct.name, description: targetProduct.description || pForm.product.description || "", qty, unitPrice: cost, total }],
+          items: [{ name: pForm.product.name, description: pForm.product.description || "", qty, unitPrice: cost, total }],
           total, note: pForm.note, operationType: "compra",
         });
       } else {
-        // ── Compra por empaque → ALMACÉN ──────────────────────────────────
+        // ── Compra por empaque / kg → ALMACÉN ─────────────────────────────
         const loc = warehouseLocations.find(l => l.id === pForm.locationId);
-        let targetProduct = pForm.product;
-        let msg = "";
-        const storedCost = pForm.product.cost != null ? Number(pForm.product.cost) : null;
-
-        if (storedCost === null) {
-          await updateWarehouseProduct(companyId, pForm.product.id, { cost });
-          msg = `Costo de referencia registrado: ${formatMoney(cost, currencySymbol)} por ${pForm.product.packName}.`;
-        } else if (Math.round(storedCost * 100) !== Math.round(cost * 100)) {
-          const newName = buildDuplicateProductName(baseName, cost, currencySymbol);
-          const costNote = buildCostVsPriceNote(cost, pForm.product.unitPrice, currencySymbol);
-          const newDescription = appendDescriptionNote(pForm.product.description, costNote);
-          // addWarehouseProduct devuelve el id (string) del nuevo producto,
-          // no un objeto.
-          const newProductId = await addWarehouseProduct(companyId, {
-            name: newName,
-            sku: pForm.product.sku || "",
-            description: newDescription,
-            packName: pForm.product.packName,
-            packQty: pForm.product.packQty,
-            unitPrice: pForm.product.unitPrice || null,
-            cost,
-          });
-          targetProduct = { id: newProductId, name: newName, sku: pForm.product.sku, description: newDescription, packName: pForm.product.packName, packQty: pForm.product.packQty };
-          msg = `⚠️ El costo ingresado (${formatMoney(cost, currencySymbol)}) no coincide con el registrado para "${pForm.product.name}" (${formatMoney(storedCost, currencySymbol)}). Se creó un nuevo producto de almacén: "${newName}" y la compra se registró ahí.${costNote ? ` ${costNote}` : ""}`;
-        } else {
-          msg = `✅ El costo coincide con el registrado (${formatMoney(cost, currencySymbol)} por ${pForm.product.packName}).`;
-        }
-
         const total = await recordWarehousePurchase(companyId, {
           supplierId: sup?.id || "", supplierName: pForm.supplier,
-          warehouseProductId: targetProduct.id, warehouseProductName: targetProduct.name, sku: targetProduct.sku || "",
-          description: targetProduct.description || pForm.product.description || "",
+          warehouseProductId: pForm.product.id, warehouseProductName: pForm.product.name, sku: pForm.product.sku || "",
+          description: pForm.product.description || "",
           locationId: pForm.locationId, locationName: loc?.name || "",
-          packCount: qty, packName: targetProduct.packName, packQty: targetProduct.packQty,
-          unitCost: cost, note: pForm.note, userName,
+          packCount: qty, packName: pForm.product.packName, packQty: pForm.product.packQty,
+          unitCost: cost, note: pForm.note, userName, newPrice,
         });
-
-        // Misma limpieza que arriba, pero para variantes de almacén (el
-        // stock ahí es la suma de warehouse_stock en todas sus ubicaciones).
-        try {
-          const removed = await cleanupZeroStockWarehouseDuplicates(companyId, baseName);
-          if (removed > 0) msg += ` Se eliminó permanentemente ${removed} producto${removed === 1 ? "" : "s"} de almacén duplicado${removed === 1 ? "" : "s"} de "${baseName}" que se había${removed === 1 ? "" : "n"} quedado en 0 stock.`;
-        } catch (cleanupErr) {
-          logError("Error limpiando duplicados de almacén sin stock:", cleanupErr);
-        }
-
         setPSuccess(true);
         setPMsg(msg);
         await emitInvoice({
           partyName: pForm.supplier,
-          items: [{ name: `${targetProduct.name} — ${targetProduct.packName}`, description: targetProduct.description || pForm.product.description || "", qty, unitPrice: cost, total }],
+          items: [{ name: `${pForm.product.name} — ${pForm.product.packName}`, description: pForm.product.description || "", qty, unitPrice: cost, total }],
           total, note: pForm.note, operationType: "compra",
         });
       }
@@ -342,7 +325,7 @@ const SuppliersModule = ({
     try {
       const loc = warehouseLocations.find(l => l.id === ssForm.locationId);
       const sup = suppliers.find(s => s.name === ssForm.supplier);
-      await sellWarehouseToSupplier(companyId, {
+      const saleId = await sellWarehouseToSupplier(companyId, {
         warehouseProductId: ssForm.product.id, warehouseProductName: ssForm.product.name, sku: ssForm.product.sku || "",
         description: ssForm.product.description || "",
         locationId: ssForm.locationId, locationName: loc?.name || "",
@@ -351,7 +334,10 @@ const SuppliersModule = ({
         note: ssForm.note, userName, status: ssForm.status,
       });
       setSsSuccess(true);
-      if (ssForm.status === "Entregado") {
+      const useSunat = sunatEnabled && sunatOpts.on && ssForm.status === "Entregado" && typeof saleId === "string";
+      if (useSunat) {
+        runSunat(saleId, sunatOpts); // no bloquea: el resultado queda a la vista con reintento
+      } else if (ssForm.status === "Entregado") {
         await emitInvoice({
           partyName: ssForm.supplier,
           items: [{ name: `${ssForm.product.name} — ${ssForm.product.packName}`, description: ssForm.product.description || "", qty, unitPrice: Number(ssForm.unitPrice), total: qty * Number(ssForm.unitPrice) }],
@@ -513,6 +499,8 @@ const SuppliersModule = ({
           supplierSales={supplierSales} loadingSS={loadingSS}
           totalSales={totalSales} pendingCnt={pendingCnt} deliveredCnt={deliveredCnt} cancelledCnt={cancelledCnt}
           invoiceMsgSupplier={invoiceMsgSupplier}
+          sunat={{ enabled: sunatEnabled, opts: sunatOpts, setOpts: setSunatOpts, state: sunatState,
+            onRetry: () => sunatState?.saleId && runSunat(sunatState.saleId, sunatOpts), onPdf: viewSunatPdf, onClose: () => setSunatState(null) }}
           onMarkDelivered={handleMarkDelivered} onCancelSale={handleCancelSale}
           onExport={handleExportSupplierSales}
         />
@@ -527,6 +515,8 @@ const SuppliersModule = ({
           warehousePurchases={warehousePurchases}
         />
       )}
+
+      {costAlert && <PurchaseCostAlert info={costAlert.info} currencySymbol={currencySymbol} onDecide={resolveCostAlert} />}
 
       <SupplierDetailModal
         supplier={selSupplier} onClose={closeSupplierDetail}

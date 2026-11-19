@@ -77,6 +77,7 @@ export {
 export {
   recordPurchase,
   recordWarehousePurchase,
+  listPurchaseLots,
   recordSale,
   getProductSalesRanking,
 } from "./firestore/transactions";

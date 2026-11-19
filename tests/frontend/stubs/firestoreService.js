@@ -19,3 +19,5 @@ export const updateProductChecked = async (_cid, id, data) => {
   if (globalThis.__failUpdate) throw new Error("No se pudo guardar: el producto no existe o no tienes permiso para editarlo.");
   calls.productUpdates.push({ id, data });
 };
+
+export const listPurchaseLots = async (...a) => (await globalThis.__svc?.listPurchaseLots?.(...a)) ?? [];

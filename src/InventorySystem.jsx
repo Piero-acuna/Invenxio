@@ -53,12 +53,12 @@ const WarehouseModule  = lazy(() => import("./WarehouseModule"));
 // `storeProducts` y los 4 datos de almacén llegan ya cargados desde
 // InventorySystem.jsx (compartidos con SuppliersModule.jsx y
 // MovementsModule.jsx) — este wrapper ya no abre ninguna suscripción propia.
-function WarehouseModuleWrapper({ companyId, userName, canManage, storeProducts, locations, stock, movements, warehouseProducts, loadingWarehouse, expiryLots }) {
+function WarehouseModuleWrapper({ companyId, userName, canManage, storeProducts, locations, stock, movements, warehouseProducts, loadingWarehouse, expiryLots, canViewFinance }) {
   return (
     <WarehouseModule
       companyId={companyId} userName={userName} storeProducts={storeProducts} canManage={canManage}
       locations={locations} stock={stock} movements={movements} warehouseProducts={warehouseProducts} loading={loadingWarehouse}
-      expiryLots={expiryLots}
+      expiryLots={expiryLots} canViewFinance={canViewFinance}
     />
   );
 }
@@ -469,7 +469,7 @@ export default function InventoryApp() {
                     storeProducts={products}
                     locations={locations} stock={stock} movements={movements}
                     warehouseProducts={warehouseProducts} loadingWarehouse={loadingWarehouse}
-                    expiryLots={expiryLots} />
+                    expiryLots={expiryLots} canViewFinance={perms.verMetricas} />
                 )}
                 {activeTab === "suppliers" && (
                   <SuppliersModule companyId={companyId} userName={userName}
@@ -478,7 +478,7 @@ export default function InventoryApp() {
                     suppliers={suppliers} loadingSuppliers={loadingSuppliers}
                     supplierSales={supplierSales} loadingSupplierSales={loadingSupplierSales}
                     warehouseProducts={warehouseProducts} warehouseStock={stock} warehouseLocations={locations}
-                    products={products} />
+                    products={products} canEditProductPrice={perms.editarProductos} canEditWarehousePrice={perms.gestionarAlmacen} />
                 )}
               </Suspense>
             )}

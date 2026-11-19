@@ -38,8 +38,8 @@ export async function saveEinvoiceSettings(companyId, settings) {
  * Emite el comprobante electrónico de una venta.
  * @returns {{ ok: boolean, retryable?: boolean, error?: string, document?: object, already?: boolean }}
  */
-export async function emitEinvoice(companyId, { transactionIds, tipoDoc, client }) {
-  return post({ action: "emit", companyId, transactionIds, tipoDoc, client });
+export async function emitEinvoice(companyId, { transactionIds, saleId, source, tipoDoc, client }) {
+  return post({ action: "emit", companyId, transactionIds, saleId, source, tipoDoc, client });
 }
 
 /** Abre el PDF del comprobante emitido en una pestaña nueva. */

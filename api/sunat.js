@@ -183,20 +183,36 @@ export function createHandler(overrides = {}) {
     }
     const tipoDoc = b.tipoDoc;
     if (tipoDoc !== "01" && tipoDoc !== "03") throw fail(400, "Tipo de comprobante no válido (01 factura, 03 boleta).");
-    const ids = Array.isArray(b.transactionIds) ? [...new Set(b.transactionIds.map(String))] : [];
-    if (ids.length === 0 || ids.length > MAX_LINES || !ids.every((i) => UUID_RE.test(i))) {
-      throw fail(400, "Indica las líneas de la venta a facturar.");
-    }
-    ids.sort();
+    let ids, txs;
+    if (b.source === "supplier_sale") {
+      // Venta de almacén a un proveedor (tabla supplier_sales): una sola línea.
+      const saleId = String(b.saleId || "");
+      if (!UUID_RE.test(saleId)) throw fail(400, "Indica la venta a proveedor que quieres facturar.");
+      const { data: sale, error: sErr } = await admin.from("supplier_sales")
+        .select("id, product, pack_name, sku, qty, total, status").eq("company_id", companyId).eq("id", saleId).maybeSingle();
+      if (sErr) throw sErr;
+      if (!sale) throw fail(404, "No se encontró la venta a proveedor.");
+      if (sale.status !== "Entregado") throw fail(409, "Solo se pueden facturar ventas a proveedor ya entregadas.");
+      if (!(Number(sale.qty) > 0) || !(Number(sale.total) > 0)) throw fail(400, "La venta debe tener cantidad e importe mayores a cero.");
+      ids = [saleId];
+      txs = [{ id: saleId, product: sale.pack_name ? `${sale.product} — ${sale.pack_name}` : sale.product, sku: sale.sku, qty: sale.qty, total: sale.total, type: "venta" }];
+    } else {
+      ids = Array.isArray(b.transactionIds) ? [...new Set(b.transactionIds.map(String))] : [];
+      if (ids.length === 0 || ids.length > MAX_LINES || !ids.every((i) => UUID_RE.test(i))) {
+        throw fail(400, "Indica las líneas de la venta a facturar.");
+      }
+      ids.sort();
 
-    const { data: txs, error: txErr } = await admin
-      .from("transactions").select("id, product, sku, qty, total, type").eq("company_id", companyId).in("id", ids);
-    if (txErr) throw txErr;
-    if (!txs || txs.length !== ids.length) throw fail(404, "No se encontraron todas las líneas de la venta.");
-    if (txs.some((t) => t.type !== "venta" || !(Number(t.qty) > 0) || !(Number(t.total) > 0))) {
-      throw fail(400, "Solo se pueden facturar ventas con importe mayor a cero.");
+      const { data: rows, error: txErr } = await admin
+        .from("transactions").select("id, product, sku, qty, total, type").eq("company_id", companyId).in("id", ids);
+      if (txErr) throw txErr;
+      txs = rows;
+      if (!txs || txs.length !== ids.length) throw fail(404, "No se encontraron todas las líneas de la venta.");
+      if (txs.some((t) => t.type !== "venta" || !(Number(t.qty) > 0) || !(Number(t.total) > 0))) {
+        throw fail(400, "Solo se pueden facturar ventas con importe mayor a cero.");
+      }
+      txs.sort((a, c) => (a.id < c.id ? -1 : 1));
     }
-    txs.sort((a, c) => (a.id < c.id ? -1 : 1));
 
     const igvIncluded = settings.igv_included !== false;
     const total = saleTotal(txs, igvIncluded);
@@ -552,7 +568,10 @@ export function createHandler(overrides = {}) {
         return res.status(403).json({ ok: false, error: "No autorizado." });
       }
       const isOwner = profile.role === "owner";
-      const canSell = isOwner || profile.permissions?.registrar_ventas === true;
+      const canSellStore = isOwner || profile.permissions?.registrar_ventas === true;
+      const canSellSupplier = isOwner || profile.permissions?.gestionar_proveedores === true;
+      const canSell = canSellStore || canSellSupplier; // status / pdf: cualquiera que pueda vender
+      const forSupplier = b.source === "supplier_sale";
       if ((action === "settings_get" || action === "settings_save" || action === "settings_delete") && !isOwner) {
         return res.status(403).json({ ok: false, error: "Solo el Dueño puede configurar la facturación electrónica." });
       }
@@ -562,7 +581,10 @@ export function createHandler(overrides = {}) {
       if (["note", "void", "check_status"].includes(action) && !isOwner) {
         return res.status(403).json({ ok: false, error: "Solo el Dueño puede emitir notas o dar de baja comprobantes." });
       }
-      if ((action === "emit" || action === "pdf") && !canSell) {
+      if (action === "pdf" && !canSell) {
+        return res.status(403).json({ ok: false, error: "No tienes permiso para emitir comprobantes." });
+      }
+      if (action === "emit" && !(forSupplier ? canSellSupplier : canSellStore)) {
         return res.status(403).json({ ok: false, error: "No tienes permiso para emitir comprobantes." });
       }
       if (action === "emit" || action === "note" || action === "void") {

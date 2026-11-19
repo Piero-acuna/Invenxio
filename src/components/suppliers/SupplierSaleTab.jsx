@@ -15,13 +15,14 @@ import { useAuth } from "../../contexts/AuthContext";
 import { formatMoney } from "../../utils/currency";
 import { useDropdownPlacement } from "../../hooks/useDropdownPlacement";
 import ConfirmDialog from "../shared/ConfirmDialog";
+import { SunatOptions, SunatResult } from "../SunatEmitBox";
 
 export default function SupplierSaleTab({
   suppliers, warehouseLocations, stockByProduct,
   ssForm, setSsForm, ssSaving, ssSuccess, ssError, ssFiltered, ssFromStock,
   onSubmit, canManageSuppliers, canViewFinance,
   supplierSales, loadingSS, totalSales, pendingCnt, deliveredCnt, cancelledCnt,
-  invoiceMsgSupplier, onMarkDelivered, onCancelSale, onExport,
+  invoiceMsgSupplier, onMarkDelivered, onCancelSale, onExport, sunat,
 }) {
   const { companyCurrency } = useAuth();
   const currencySymbol = companyCurrency.currencySymbol;
@@ -153,6 +154,12 @@ export default function SupplierSaleTab({
               <input value={ssForm.note} onChange={e => setSsForm(p => ({ ...p, note: e.target.value }))} placeholder="Observaciones…"
                 className="w-full px-3 py-2.5 bg-slate-700 border border-slate-600 rounded-lg text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500 transition-colors" />
             </div>
+            {sunat?.enabled && !ssSuccess && ssForm.status === "Entregado" && (
+              <SunatOptions value={sunat.opts} onChange={sunat.setOpts} total={saleTotal} currencySymbol={currencySymbol} />
+            )}
+            {sunat?.state && (
+              <SunatResult state={sunat.state} onRetry={sunat.onRetry} onPdf={sunat.onPdf} onClose={sunat.onClose} />
+            )}
             {ssSuccess ? (
               <div className="py-3 px-4 bg-emerald-500/20 border border-emerald-500/40 rounded-xl text-center text-emerald-400 font-semibold flex items-center justify-center gap-2"><CheckCircle size={16} />¡Guardado!</div>
             ) : (

@@ -5,13 +5,14 @@
 // llamadas a funciones RPC de Postgres (SECURITY DEFINER + row locks), que
 // dan la misma garantía de atomicidad — ver supabase/migrations/0003_functions.sql.
 // ─────────────────────────────────────────────────────────────────────────────
-import { supabase, assertNoError } from "./shared";
+import { supabase, assertNoError, rowsToCamel } from "./shared";
 import { getLocalDateTimeParams } from "../../utils/localDateTime";
 
 export async function recordPurchase(companyId, {
   supplierId, supplierName, productId, productName, sku, description,
   qty, unitCost, total, note, userName,
   packMode = false, packQty = 0, packName = "", baseUnitName = "",
+  newPrice = null, // nuevo precio de venta (decisión de la alerta de costo); null = mantener
 }) {
   const { clientDate } = getLocalDateTimeParams();
   const { data, error } = await supabase.rpc("record_purchase", {
@@ -32,6 +33,7 @@ export async function recordPurchase(companyId, {
     p_pack_name: packName,
     p_base_unit_name: baseUnitName,
     p_client_date: clientDate,
+    p_new_price: newPrice ?? null,
   });
   assertNoError(error, "recordPurchase");
   return data; // id de la transacción
@@ -42,7 +44,7 @@ export async function recordWarehousePurchase(companyId, {
   warehouseProductId, warehouseProductName, sku, description,
   locationId, locationName,
   packCount, packName, packQty,
-  unitCost, note, userName,
+  unitCost, note, userName, newPrice = null,
 }) {
   const { clientDate, clientTime } = getLocalDateTimeParams();
   const { data, error } = await supabase.rpc("record_warehouse_purchase", {
@@ -63,6 +65,7 @@ export async function recordWarehousePurchase(companyId, {
     p_user_name: userName,
     p_client_date: clientDate,
     p_client_time: clientTime,
+    p_new_price: newPrice ?? null,
   });
   assertNoError(error, "recordWarehousePurchase");
   return data; // total
@@ -130,4 +133,19 @@ export async function getProductSalesRanking(companyId, from = null, to = null) 
   });
   assertNoError(error, "getProductSalesRanking");
   return (data || []).map(r => ({ ...r, qty: Number(r.qty) || 0, total: Number(r.total) || 0 }));
+}
+
+/**
+ * Lotes de compra de un producto (el más reciente primero) — ver 0048_purchase_lots_cost.sql.
+ * catalog: "inventario" | "almacen". Requiere registrar_compras o ver_metricas_financieras (RLS).
+ */
+export async function listPurchaseLots(companyId, { catalog, productId, limit = 20 }) {
+  const { data, error } = await supabase
+    .from("purchase_lots")
+    .select("*")
+    .eq("company_id", companyId).eq("catalog", catalog).eq("product_id", productId)
+    .order("received_at", { ascending: false }).order("created_at", { ascending: false })
+    .limit(limit);
+  assertNoError(error, "listPurchaseLots");
+  return rowsToCamel(data);
 }

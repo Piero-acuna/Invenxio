@@ -18,4 +18,11 @@
 - **0044_einvoice_notes_voids** — electronic_documents admite tipo 07/08/RA/RC y estado `voided`; columnas ref_document_id, ref_number, reason_code, reason, ticket. Aplicada en vivo.
 - **0045_einvoice_audit_fixes** — índice sobre ref_document_id (reemplaza el parcial de 0044), índice único que impide dos bajas/resúmenes abiertos del mismo comprobante, columnas generadas has_xml/has_cdr. Aplicada en vivo.
 - **0046_restore_touch_company_activity** — devuelve EXECUTE a `authenticated` en touch_company_activity() (0038 lo había quitado y el latido de actividad del navegador daba 403). Aplicada en vivo.
+- **0047_warehouse_products_barcode** — agrega warehouse_products.barcode (+ índice único por empresa) que la pantalla de Almacén ya usaba. Aplicada en vivo.
 
+
+## 0048_purchase_lots_cost.sql
+Costo por lote/ingreso en compras a proveedor. Nueva tabla `purchase_lots` (RLS: select con `ver_metricas_financieras` o `registrar_compras`; escritura solo vía RPC). `record_purchase` y `record_warehouse_purchase` (firma anterior eliminada) reciben `p_new_price` opcional (exige `editar_productos` / `gestionar_almacen`), registran el lote con el costo anterior como base de la alerta y dejan `cost` como **costo promedio ponderado** del stock. Ya no se crean productos duplicados "Nombre (S/ x)". Aplicada en vivo.
+
+## 0049_purchase_lots_remaining.sql
+`purchase_lots.remaining_qty` + triggers que recalculan, ante CUALQUIER cambio de stock (venta, ajuste, salida/transferencia de almacén, venta a proveedor, compra…), el remanente FIFO de cada lote y `cost` = promedio ponderado del stock realmente disponible (stock sin lote se valoriza al costo previo al primer lote; sin stock se conserva el último costo). `products.cost` y `warehouse_products.cost` pasan a numeric(14,4). Aplicada en vivo.

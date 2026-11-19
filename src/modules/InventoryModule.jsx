@@ -4,6 +4,7 @@
 // stock y generación de código de barras/SKU.
 // Extraído de InventorySystem.jsx al separar el monolito por módulos.
 // ─────────────────────────────────────────────────────────────────────────────
+import CostLotsList from "../components/shared/CostLotsList";
 import { useState, useMemo, useEffect } from "react";
 import {
   Search, X, Plus, Package, History, ArrowUpCircle, ArrowDownCircle,
@@ -1098,7 +1099,7 @@ const InventoryModule = ({
                   { label: "Stock Actual",  value: selectedProduct.unitType === "peso" ? `${selectedProduct.stock} kg` : selectedProduct.stock, mono: true,  color: selectedProduct.stock === 0 ? "text-red-400" : selectedProduct.stock <= selectedProduct.minStock ? "text-amber-400" : "text-emerald-400" },
                   { label: "Stock Mínimo",  value: selectedProduct.unitType === "peso" ? `${selectedProduct.minStock} kg` : selectedProduct.minStock, mono: true,  color: "text-slate-300" },
                   { label: "Costo de Venta", value: `${formatMoney(selectedProduct.price, currencySymbol)}`, mono: true, color: "text-slate-300" },
-                  ...(canViewFinance ? [{ label: selectedProduct.unitType === "peso" ? "Costo de Compra (por Kg)" : "Costo de Compra", value: `${formatMoney(selectedProduct.cost, currencySymbol)}`, mono: true, color: "text-slate-300" }] : []),
+                  ...(canViewFinance ? [{ label: selectedProduct.unitType === "peso" ? "Costo promedio (por Kg)" : "Costo promedio", value: `${formatMoney(selectedProduct.cost, currencySymbol)}`, mono: true, color: "text-slate-300" }] : []),
                 ].map((item, i) => (
                   <div key={i} className="bg-slate-800/60 rounded-lg p-3 border border-slate-700/50">
                     <p className="text-xs text-slate-400 mb-1">{item.label}</p>
@@ -1106,6 +1107,15 @@ const InventoryModule = ({
                   </div>
                 ))}
               </div>
+
+              {/* Lotes de compra (costo por ingreso y remanente) — solo con permiso de finanzas */}
+              {canViewFinance && (
+                <div>
+                  <p className="text-xs text-slate-400 mb-1.5">Lotes de compra <span className="text-slate-600">· el costo mostrado es el promedio de lo que queda en stock</span></p>
+                  <CostLotsList companyId={companyId} catalog="inventario" productId={selectedProduct.id}
+                    refreshKey={selectedProduct.stock} unitLabel={selectedProduct.unitType === "peso" ? "kg" : "und"} currencySymbol={currencySymbol} />
+                </div>
+              )}
 
               {/* Presentaciones de venta */}
               {(() => {

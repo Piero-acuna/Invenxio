@@ -24,10 +24,11 @@ import { useAuth } from "../../contexts/AuthContext";
 import { formatMoney } from "../../utils/currency";
 import { getExpirySummary, getExpiryLabel, getExpiryBadgeClass, groupLotsByProduct } from "../../utils/expiry";
 import ExpiryLotsEditor from "../shared/ExpiryLotsEditor";
+import CostLotsList from "../shared/CostLotsList";
 import { BarcodeDisplay, BarcodeScanner } from "../BarcodeUI";
 import { generateBarcode } from "../../lib/barcode";
 
-export default function ProductosTab({ warehouseProducts, stockByProduct, locations, userName, companyId, expiryLots = [] }) {
+export default function ProductosTab({ warehouseProducts, stockByProduct, locations, userName, companyId, expiryLots = [], canViewFinance = false }) {
   const { companyCurrency } = useAuth();
   const currencySymbol = companyCurrency.currencySymbol;
   const lotsByProduct = useMemo(() => groupLotsByProduct(expiryLots, "almacen"), [expiryLots]);
@@ -450,6 +451,15 @@ export default function ProductosTab({ warehouseProducts, stockByProduct, locati
                       {Number(p.unitPrice) > 0 ? ` · ${formatMoney(p.unitPrice, currencySymbol)} ${p.unitType === "peso" ? "por Kg" : `por ${p.packName}`}` : ""}
                     </p>
                     {p.description && <p className="text-[11px] text-slate-500 line-clamp-2">{p.description}</p>}
+                    {canViewFinance && (
+                      <div className="border-t border-slate-700/50 pt-2">
+                        <p className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">
+                          Lotes de compra{Number(p.cost) > 0 ? ` · costo promedio ${formatMoney(p.cost, currencySymbol)} / ${p.unitType === "peso" ? "Kg" : p.packName}` : ""}
+                        </p>
+                        <CostLotsList companyId={companyId} catalog="almacen" productId={p.id} refreshKey={totalPacks}
+                          unitLabel={p.unitType === "peso" ? "kg" : p.packName} currencySymbol={currencySymbol} />
+                      </div>
+                    )}
                     {p.barcode && (
                       <div className="border-t border-slate-700/50 pt-2">
                         <p className="text-[10px] text-slate-500 uppercase tracking-wider mb-1 flex items-center gap-1"><ScanBarcode size={10} className="text-amber-400"/>Código de barras</p>

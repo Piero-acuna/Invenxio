@@ -94,14 +94,17 @@ test("PDF de nota de crédito se genera con referencia al comprobante", async ()
 });
 
 // ── Endpoint ───────────────────────────────────────────────────────────────
+const SALE_ID = "eeeeeeee-0000-4000-8000-0000000000e1";
+const SALE_PEND = "eeeeeeee-0000-4000-8000-0000000000e2";
 const DOC_ID = "dddddddd-0000-4000-8000-0000000000f1";
 const BOL_ID = "dddddddd-0000-4000-8000-0000000000f2";
 function mkApi(o = {}) {
   const fac = base("01", CLIENT_F), bol = base("03", CLIENT_B);
   const db = {
-    users: [{ id: CID, company_id: CID, role: o.role || "owner", active: true, permissions: {} }],
-    einvoice_settings: [{ company_id: CID, enabled: true, provider: o.provider || "sunat", environment: "beta", ruc: RUC, razon_social: "MI EMPRESA SAC", igv_included: true, sol_user: "MODDATOS", sol_pass_enc: "v1:x", cert_pfx_enc: "v1:x", cert_pass_enc: "v1:x", api_token: "t" }],
+    users: [{ id: CID, company_id: CID, role: o.role || "owner", active: true, permissions: o.perms || {} }],
+    einvoice_settings: [{ company_id: CID, enabled: true, provider: o.provider || "sunat", environment: "beta", ruc: RUC, razon_social: "MI EMPRESA SAC", igv_included: true, serie_boleta: "B001", serie_factura: "F001", sol_user: "MODDATOS", sol_pass_enc: "v1:x", cert_pfx_enc: "v1:x", cert_pass_enc: "v1:x", api_token: "t" }],
     transactions: [],
+    supplier_sales: [{ id: SALE_ID, company_id: CID, product: "Aceite", pack_name: "Caja x12", sku: "A1", qty: 2, total: 236, status: "Entregado" }, { id: SALE_PEND, company_id: CID, product: "Arroz", pack_name: null, sku: null, qty: 1, total: 50, status: "Pendiente" }],
     electronic_documents: [
       { id: DOC_ID, company_id: CID, sale_key: "aaaaaaaa-0000-4000-8000-0000000000f1", transaction_ids: [], tipo_doc: "01", serie: "F001", correlativo: 7, status: "accepted", provider: "sunat", client_tipo_doc: "6", client_num_doc: "20100070970", client_name: "ACME SAC", total: fac.total, igv: fac.igv, payload: { ...fac.payload, company: CO }, updated_at: NOW.toISOString() },
       { id: BOL_ID, company_id: CID, sale_key: "aaaaaaaa-0000-4000-8000-0000000000f2", transaction_ids: [], tipo_doc: "03", serie: "B001", correlativo: 4, status: "accepted", provider: "sunat", client_tipo_doc: "1", client_num_doc: "12345678", client_name: "JUAN PEREZ", total: bol.total, igv: bol.igv, payload: { ...bol.payload, company: CO }, updated_at: NOW.toISOString() },
@@ -262,4 +265,36 @@ test("settings_delete: borra la configuración (credenciales) sin tocar comproba
   assert.equal(r.body.ok, true); assert.equal(r.body.settings.hasCertificate, false); assert.equal(r.body.settings.ruc, "");
   assert.equal(a.db.einvoice_settings.length, 0); assert.equal(a.db.electronic_documents.length, 2, "los comprobantes se conservan");
   assert.equal((await mkApi({ role: "employee" }).call({ action: "settings_delete", companyId: CID })).statusCode, 403);
+});
+
+const SUP = (x = {}) => ({ action: "emit", companyId: CID, source: "supplier_sale", saleId: SALE_ID, tipoDoc: "01", client: { numDoc: "20100070970", name: "PROVEEDOR SAC", address: "Av. 1" }, ...x });
+
+test("venta a proveedor: factura con una línea, sale_key = id de la venta y número correlativo", async () => {
+  const a = mkApi(); const r = await a.call(SUP());
+  assert.equal(r.body.ok, true); assert.equal(r.body.document.number, "F001-00000001");
+  const p = a.calls.emit[0];
+  assert.equal(p.details.length, 1); assert.equal(p.details[0].descripcion, "Aceite — Caja x12");
+  assert.equal(p.mtoImpVenta, 236); assert.equal(p.client.numDoc, "20100070970");
+  const row = a.db.electronic_documents.at(-1);
+  assert.equal(row.sale_key, SALE_ID); assert.deepEqual(row.transaction_ids, [SALE_ID]);
+  const again = await a.call(SUP()); assert.equal(again.body.already, true); assert.equal(a.calls.emit.length, 1);
+});
+
+test("venta a proveedor: pendiente → 409; inexistente → 404; cliente inválido → 400", async () => {
+  const a = mkApi();
+  assert.equal((await a.call(SUP({ saleId: SALE_PEND }))).statusCode, 409);
+  assert.equal((await a.call(SUP({ saleId: "eeeeeeee-0000-4000-8000-0000000000ff" }))).statusCode, 404);
+  assert.equal((await a.call(SUP({ client: { numDoc: "123", name: "X" } }))).statusCode, 400);
+  assert.equal(a.calls.emit.length, 0);
+});
+
+test("permisos: facturar venta a proveedor exige gestionar_proveedores; ventas de tienda, registrar_ventas", async () => {
+  const sup = mkApi({ role: "employee", perms: { gestionar_proveedores: true } });
+  assert.equal((await sup.call(SUP())).body.ok, true);
+  assert.equal((await sup.call({ action: "status", companyId: CID })).statusCode, 200);
+  const store = mkApi({ role: "employee", perms: { registrar_ventas: true } });
+  assert.equal((await store.call(SUP())).statusCode, 403);
+  const none = mkApi({ role: "employee", perms: {} });
+  assert.equal((await none.call(SUP())).statusCode, 403);
+  assert.equal((await none.call({ action: "status", companyId: CID })).statusCode, 403);
 });
