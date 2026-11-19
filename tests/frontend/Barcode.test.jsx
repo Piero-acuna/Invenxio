@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/react";
 import MovimientoTab from "../../src/components/warehouse/MovimientoTab.jsx";
 import ProductosTab from "../../src/components/warehouse/ProductosTab.jsx";
-import RolePanel from "../../src/components/RolePanel.jsx";
+import RolePanelPage from "../../src/components/RolePanel.jsx";
 afterEach(cleanup);
 
 const wh = [
@@ -89,8 +89,8 @@ test("Mis Productos: producto sin código → al guardar vacío se autogenera (I
 });
 
 test("Panel → Soporte: muestra los 3 contactos con enlaces correctos", () => {
-  render(<RolePanel userProfile={{ id: "u", role: "owner", name: "J", email: "j@x.com" }} companyName="Maya" canManage={false} employees={[]} />);
-  fireEvent.click(screen.getByText("Panel")); fireEvent.click(screen.getByText("Soporte"));
+  render(<RolePanelPage userProfile={{ id: "u", role: "owner", name: "J", email: "j@x.com" }} companyName="Maya" canManage={false} employees={[]} />);
+  fireEvent.click(screen.getByText("Soporte"));
   const hrefs = [...document.querySelectorAll("a")].map(a => a.getAttribute("href"));
   assert.ok(hrefs.some(h => h.startsWith("https://wa.me/51938431397")));
   assert.ok(hrefs.includes("mailto:acunaalesx29@gmail.com?subject=Soporte%20Invenxio"));

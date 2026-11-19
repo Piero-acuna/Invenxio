@@ -7,7 +7,6 @@
 //                    (solo el Dueño, ver canManage)
 // ─────────────────────────────────────────────────────────────────────────────
 import { useState, useEffect } from "react";
-import { createPortal } from "react-dom";
 import {
   LayoutPanelLeft, X, UserPlus, Users, Mail, Lock, User as UserIcon,
   Crown, Shield, RefreshCw, AlertCircle, CheckCircle, CheckCircle2, CreditCard,
@@ -151,7 +150,28 @@ function PermissionsEditor({ value, onChange, disabled, showPresets }) {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-export default function RolePanel({
+// Botón del navbar. Fuera del Panel abre la vista; dentro del Panel se transforma en
+// "← Volver" (activo) y regresa al módulo en el que estaba el usuario.
+export function RolePanelButton({ active, onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      aria-label={active ? "Volver al módulo anterior" : "Abrir panel"}
+      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+        active ? "bg-amber-500 text-slate-900 border-amber-500 hover:bg-amber-400" : "bg-slate-800 text-slate-300 border-slate-700 hover:border-slate-600"
+      }`}
+    >
+      {active ? "← Volver" : <><LayoutPanelLeft size={13} /> Panel</>}
+    </button>
+  );
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// Vista completa del Panel: se renderiza dentro del layout principal (debajo del navbar fijo),
+// ya no como modal flotante. InventorySystem decide cuándo mostrarla y conserva el módulo anterior.
+export default function RolePanelPage({
   userProfile, companyName, canManage,
   employees, employeesLoading,
   onRegisterEmployee, onChangePermissions, onToggleActive,
@@ -159,103 +179,59 @@ export default function RolePanel({
   companyCurrency,
   subscription, isBlocked, trialDaysLeft, companyId, getIdToken,
 }) {
-  const [open,     setOpen]     = useState(false);
-  const [tab,      setTab]      = useState("perfil"); // "perfil" | "equipo"
+  const [tab,      setTab]      = useState("perfil"); // "perfil" | "equipo" | "facturacion" | "soporte"
   const [showForm, setShowForm] = useState(false);
   const [showDevices, setShowDevices] = useState(false);
-
-  function toggle() {
-    setOpen(o => !o);
-    setTab("perfil");
-    setShowForm(false);
-  }
+  const isOwner = userProfile?.role === "owner";
+  const tabCls = (id) => `flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors ${tab === id ? "text-amber-400 border-b-2 border-amber-400" : "text-slate-500 hover:text-slate-300"}`;
 
   return (
-    <div className="relative">
-      <button
-        onClick={toggle}
-        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
-          open ? "bg-amber-500 text-slate-900 border-amber-500" : "bg-slate-800 text-slate-300 border-slate-700 hover:border-slate-600"
-        }`}
-      >
-        <LayoutPanelLeft size={13} /> Panel
-      </button>
+    <section aria-label="Panel" className="max-w-3xl mx-auto">
+      <h1 className="text-lg sm:text-xl font-bold text-white mb-4 flex items-center gap-2">
+        <LayoutPanelLeft size={18} className="text-amber-400" /> Panel
+      </h1>
+      <div className="bg-slate-900 border border-slate-700 rounded-xl overflow-hidden">
+        <div className="flex border-b border-slate-800 overflow-x-auto">
+          <button onClick={() => setTab("perfil")} className={tabCls("perfil")}><UserIcon size={13} /> Mis Datos</button>
+          {canManage && <button onClick={() => setTab("equipo")} className={tabCls("equipo")}><Users size={13} /> Equipo</button>}
+          {isOwner && <button onClick={() => setTab("facturacion")} className={tabCls("facturacion")}><Receipt size={13} /> Facturación</button>}
+          <button onClick={() => setShowDevices(true)} title="Configurar lector de código de barras e impresora"
+            className="flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs sm:text-sm font-semibold whitespace-nowrap text-slate-500 hover:text-slate-300 transition-colors">
+            <ScanBarcode size={13} /> Dispositivos
+          </button>
+          <button onClick={() => setTab("soporte")} className={tabCls("soporte")}><LifeBuoy size={13} /> Soporte</button>
+        </div>
 
-      {/*
-        Portal a document.body: el header tiene backdrop-blur (backdrop-filter),
-        y esa propiedad crea un "containing block" nuevo para cualquier
-        descendiente con position:fixed — sin el portal, este modal quedaría
-        centrado respecto a la franja angosta del header en vez de toda la
-        pantalla (mismo bug que tenía el modal de Dispositivos).
-      */}
-      {open && createPortal(
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={() => setOpen(false)} />
-          <div className="relative z-10 w-full max-w-md bg-slate-900 border border-slate-700 rounded-xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
-            <div className="flex border-b border-slate-800 flex-shrink-0">
-              <button onClick={() => setTab("perfil")}
-                className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 text-xs font-semibold transition-colors ${tab === "perfil" ? "text-amber-400 border-b-2 border-amber-400" : "text-slate-500 hover:text-slate-300"}`}>
-                <UserIcon size={13} /> Mis Datos
-              </button>
-              {canManage && (
-                <button onClick={() => setTab("equipo")}
-                  className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 text-xs font-semibold transition-colors ${tab === "equipo" ? "text-amber-400 border-b-2 border-amber-400" : "text-slate-500 hover:text-slate-300"}`}>
-                  <Users size={13} /> Equipo
-                </button>
-              )}
-              {userProfile?.role === "owner" && (
-                <button onClick={() => setTab("facturacion")}
-                  className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 text-xs font-semibold transition-colors ${tab === "facturacion" ? "text-amber-400 border-b-2 border-amber-400" : "text-slate-500 hover:text-slate-300"}`}>
-                  <Receipt size={13} /> Facturación
-                </button>
-              )}
-              <button
-                onClick={() => { setShowDevices(true); setOpen(false); }}
-                title="Configurar lector de código de barras e impresora"
-                className="flex-1 flex items-center justify-center gap-1.5 py-2.5 text-xs font-semibold text-slate-500 hover:text-slate-300 transition-colors"
-              >
-                <ScanBarcode size={13} /> Dispositivos
-              </button>
-              <button onClick={() => setTab("soporte")}
-                className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 text-xs font-semibold transition-colors ${tab === "soporte" ? "text-amber-400 border-b-2 border-amber-400" : "text-slate-500 hover:text-slate-300"}`}>
-                <LifeBuoy size={13} /> Soporte
-              </button>
-              <button onClick={() => setOpen(false)} aria-label="Cerrar" className="px-3 text-slate-500 hover:text-slate-300"><X size={14} /></button>
-            </div>
-
-            <div className="p-4 overflow-y-auto">
-              {tab === "perfil" && (
-                <PerfilTab
-                  userProfile={userProfile} companyName={companyName}
-                  companyCurrency={companyCurrency}
-                  subscription={subscription} isBlocked={isBlocked} trialDaysLeft={trialDaysLeft}
-                  companyId={companyId} getIdToken={getIdToken}
-                />
-              )}
-              {tab === "equipo" && canManage && (
-                <EquipoTab
-                  employees={employees}
-                  loading={employeesLoading}
-                  showForm={showForm}
-                  setShowForm={setShowForm}
-                  onRegisterEmployee={onRegisterEmployee}
-                  onChangePermissions={onChangePermissions}
-                  onToggleActive={onToggleActive}
-                  currentUid={userProfile?.id}
-                />
-              )}
-              {tab === "facturacion" && userProfile?.role === "owner" && (
-                <BillingTab billing={billing} onSave={onSaveBilling} companyId={companyId} />
-              )}
-              {tab === "soporte" && <SupportTab />}
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
+        <div className="p-4 sm:p-6">
+          {tab === "perfil" && (
+            <PerfilTab
+              userProfile={userProfile} companyName={companyName}
+              companyCurrency={companyCurrency}
+              subscription={subscription} isBlocked={isBlocked} trialDaysLeft={trialDaysLeft}
+              companyId={companyId} getIdToken={getIdToken}
+            />
+          )}
+          {tab === "equipo" && canManage && (
+            <EquipoTab
+              employees={employees}
+              loading={employeesLoading}
+              showForm={showForm}
+              setShowForm={setShowForm}
+              onRegisterEmployee={onRegisterEmployee}
+              onChangePermissions={onChangePermissions}
+              onToggleActive={onToggleActive}
+              currentUid={userProfile?.id}
+            />
+          )}
+          {tab === "facturacion" && isOwner && (
+            <BillingTab billing={billing} onSave={onSaveBilling} companyId={companyId} />
+          )}
+          {tab === "soporte" && <SupportTab />}
+        </div>
+      </div>
 
       {showDevices && <DeviceSettingsModal onClose={() => setShowDevices(false)} />}
-    </div>
+    </section>
   );
 }
 

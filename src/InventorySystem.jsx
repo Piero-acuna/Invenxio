@@ -22,7 +22,7 @@ import {
   subscribeToEmployees, updateUserPermissions, setEmployeeActive,
   subscribeToCompany, updateCompanyBilling, subscribeToSubscription,
 } from "./services/firestoreService";
-import RolePanel, { RoleBadge } from "./components/RolePanel";
+import RolePanelPage, { RolePanelButton, RoleBadge } from "./components/RolePanel";
 import { hasPermission, canSeeTab, TAB_DEFS } from "./config/permissions";
 import { useCollection } from "./hooks/useCollection";
 import { useWarehouseData } from "./hooks/useWarehouseData";
@@ -243,6 +243,11 @@ export default function InventoryApp() {
   }, [expiryLots]);
   const alertCount = lowStock + expiringCount;
   const [showAlerts, setShowAlerts] = useState(false);
+  // El Panel es una vista completa (no un modal): mientras está abierto se oculta el módulo activo
+  // —sin desmontarlo, para conservar su estado— y el botón del navbar pasa a "← Volver".
+  const [panelOpen, setPanelOpen] = useState(false);
+  const panelVisible = panelOpen && !isBlocked && !subLoading;
+  useEffect(() => { if (panelVisible) window.scrollTo?.(0, 0); }, [panelVisible]);
 
   // Mapas id → nombre para poder mostrar el nombre del producto en el panel
   // de alertas (los lotes solo guardan productId, ver product_expiry_lots) —
@@ -308,24 +313,7 @@ export default function InventoryApp() {
                 función necesaria durante el bloqueo.
               */}
               {!isBlocked && (
-                <RolePanel
-                  userProfile={userProfile}
-                  companyName={companyName}
-                  canManage={canManage}
-                  employees={employees}
-                  employeesLoading={employeesLoading}
-                  onRegisterEmployee={handleRegisterEmployee}
-                  onChangePermissions={handleChangePermissions}
-                  onToggleActive={handleToggleActive}
-                  billing={billing}
-                  onSaveBilling={handleSaveBilling}
-                  companyCurrency={companyCurrency}
-                  subscription={subscription}
-                  isBlocked={isBlocked}
-                  trialDaysLeft={trialDaysLeft}
-                  companyId={companyId}
-                  getIdToken={() => currentUser.getIdToken()}
-                />
+                <RolePanelButton active={panelVisible} onClick={() => setPanelOpen(o => !o)} />
               )}
             </div>
 
@@ -409,7 +397,32 @@ export default function InventoryApp() {
             getIdToken={() => currentUser.getIdToken()}
             reason={blockReason}
           />
-        ) : visibleTabs.length === 0 ? (
+        ) : (
+          <>
+            {panelVisible && (
+              <RolePanelPage
+                userProfile={userProfile}
+                companyName={companyName}
+                canManage={canManage}
+                employees={employees}
+                employeesLoading={employeesLoading}
+                onRegisterEmployee={handleRegisterEmployee}
+                onChangePermissions={handleChangePermissions}
+                onToggleActive={handleToggleActive}
+                billing={billing}
+                onSaveBilling={handleSaveBilling}
+                companyCurrency={companyCurrency}
+                subscription={subscription}
+                isBlocked={isBlocked}
+                trialDaysLeft={trialDaysLeft}
+                companyId={companyId}
+                getIdToken={() => currentUser.getIdToken()}
+              />
+            )}
+            {/* El módulo activo se oculta (no se desmonta) mientras se ve el Panel: al volver
+                conserva formularios, filtros y scroll de donde el usuario estaba. */}
+            <div className={panelVisible ? "hidden" : undefined} aria-hidden={panelVisible || undefined}>
+            {visibleTabs.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-24 text-slate-500 gap-2">
             <AlertTriangle size={28} className="text-amber-400" />
             <p className="text-sm">Tu cuenta no tiene permisos asignados todavía.</p>
@@ -482,6 +495,9 @@ export default function InventoryApp() {
                 )}
               </Suspense>
             )}
+          </>
+        )}
+            </div>
           </>
         )}
       </div>
