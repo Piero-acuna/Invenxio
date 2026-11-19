@@ -21,3 +21,4 @@ export const updateProductChecked = async (_cid, id, data) => {
 };
 
 export const listPurchaseLots = async (...a) => (await globalThis.__svc?.listPurchaseLots?.(...a)) ?? [];
+export const addProduct = async (_cid, d) => { (globalThis.__calls.added ||= []).push(d); if (globalThis.__failAdd) throw new Error("boom"); return "new-store-id"; };

@@ -11,7 +11,10 @@ import { useState, useRef } from "react";
 import {
   Warehouse, X, Package, Search, RefreshCw, CheckCircle, AlertTriangle, Store, MapPin, Calendar, ScanBarcode,
 } from "lucide-react";
-import { addWarehouseMovement, sendWarehouseToInventory } from "../../services/firestoreService";
+import { addWarehouseMovement, sendWarehouseToInventory, addProduct } from "../../services/firestoreService";
+import { generateBarcode } from "../../lib/barcode";
+import QuickStoreProductModal from "./QuickStoreProductModal";
+import { useAuth } from "../../contexts/AuthContext";
 import { logAndGetErrorMessage } from "../../utils/errors";
 import { TYPE_CFG, SELECTABLE_MOVEMENT_TYPES } from "./constants";
 import { calcUnitsFromPacks } from "../../utils/packaging";
@@ -28,7 +31,8 @@ const matchWarehouseCode = (p, code) => sameCode(p.barcode, code) || sameCode(p.
 const matchStoreCode = (p, code) =>
   matchWarehouseCode(p, code) || (p.presentations || []).some(x => sameCode(x?.barcode, code));
 
-export default function MovimientoTab({ locations, warehouseProducts, storeProducts, companyId, userName, stockByProduct, expiryLots = [] }) {
+export default function MovimientoTab({ locations, warehouseProducts, storeProducts, companyId, userName, stockByProduct, expiryLots = [], canCreateProduct = false }) {
+  const { companyCurrency } = useAuth();
   const EMPTY = {
     type: "traslado", productSearch: "", product: null,
     qty: "", reason: "", fromLocationId: "", toLocationId: "",
@@ -42,6 +46,7 @@ export default function MovimientoTab({ locations, warehouseProducts, storeProdu
   const [scanTarget, setScanTarget]   = useState(null);   // "product" | "store" | null (cámara abierta)
   const [codeNotice, setCodeNotice]   = useState("");     // aviso "código sin producto"
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);       // modal "Crear producto en Tienda"
 
   const isEnvio = form.type === "envio_inventario";
   const packName = form.product?.packName || "empaque";
@@ -111,6 +116,27 @@ export default function MovimientoTab({ locations, warehouseProducts, storeProdu
       }
       return next;
     });
+  }
+  // Crea el producto de tienda desde el modal (stock 0; el envío suma stock y costo) y lo deja seleccionado.
+  async function createStoreProduct({ name, sku, price, minStock }) {
+    const wp = form.product;
+    const isPeso = wp?.unitType === "peso";
+    const barcode = String(wp?.barcode || "").trim() || generateBarcode();
+    let id;
+    try {
+      id = await addProduct(companyId, {
+        name, sku, description: wp?.description || "",
+        category: wp?.category || null, brand: wp?.brand || null,
+        price, cost: 0, stock: 0, minStock, packQty: null,
+        barcode, unitType: isPeso ? "peso" : "unidad", status: "Agotado",
+        presentations: [{ id: `pres_${Date.now()}`, name: isPeso ? "Kg" : "Unidad", multiplier: 1, price, barcode }],
+      });
+    } catch (e) {
+      throw new Error(logAndGetErrorMessage(e, "Error al crear producto de tienda desde Enviar a Tienda:", "No se pudo crear el producto en la tienda."));
+    }
+    const created = { id, name, sku, stock: 0, price, cost: 0, unitType: isPeso ? "peso" : "unidad", barcode, presentations: [] };
+    setForm(f => ({ ...f, storeProduct: created, storeProductSearch: name }));
+    setQuickOpen(false);
   }
   function pickStoreProduct(p) { setCodeNotice(""); setForm(f => ({ ...f, storeProduct: p, storeProductSearch: p.name })); }
 
@@ -377,7 +403,15 @@ export default function MovimientoTab({ locations, warehouseProducts, storeProdu
                   </div>
                 )}
                 {form.storeProductSearch && !form.storeProduct && storeFiltered.length === 0 && (
-                  <p className="text-[11px] text-slate-500 mt-1.5">Sin resultados. El producto debe existir primero en Inventario.</p>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                    <p className="text-[11px] text-slate-500">Sin resultados. {canCreateProduct ? "Puedes crearlo sin salir de esta pantalla." : "El producto debe existir primero en Inventario (no tienes permiso para crear productos)."}</p>
+                    {canCreateProduct && form.product && (
+                      <button type="button" onClick={() => setQuickOpen(true)}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500/15 border border-amber-500/40 text-amber-300 hover:bg-amber-500/25">
+                        + Crear producto en Tienda
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             </div>
@@ -426,6 +460,10 @@ export default function MovimientoTab({ locations, warehouseProducts, storeProdu
                 </span>
               )}
             </div>
+          )}
+
+          {isEnvio && packCount > 0 && (
+            <p className="text-[11px] text-slate-500 -mt-2">El costo unitario del lote que sale de almacén (costo del empaque ÷ unidades por empaque) pasa a la tienda como un lote propio.</p>
           )}
 
           <button onClick={handleSubmit}
@@ -512,6 +550,11 @@ export default function MovimientoTab({ locations, warehouseProducts, storeProdu
           </>
         )}
       </div>
+
+      {quickOpen && form.product && (
+        <QuickStoreProductModal whProduct={form.product} currencySymbol={companyCurrency?.currencySymbol || "S/"}
+          onCreate={createStoreProduct} onClose={() => setQuickOpen(false)} />
+      )}
 
       {scanTarget && <BarcodeScanner onDetected={onCameraCode} onClose={() => setScanTarget(null)} />}
 

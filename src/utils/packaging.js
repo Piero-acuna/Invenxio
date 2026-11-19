@@ -227,3 +227,11 @@ export function toEditablePresentations(product) {
     };
   });
 }
+
+/** Precio por unidad sugerido a partir del precio por empaque del almacén (0 si no hay). */
+export function suggestUnitPrice(whProduct) {
+  const price = Number(whProduct?.unitPrice) || 0;
+  const packQty = Number(whProduct?.packQty) || 1;
+  if (price <= 0) return "";
+  return String(Math.round((price / packQty) * 100) / 100);
+}

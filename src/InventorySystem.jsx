@@ -53,12 +53,12 @@ const WarehouseModule  = lazy(() => import("./WarehouseModule"));
 // `storeProducts` y los 4 datos de almacén llegan ya cargados desde
 // InventorySystem.jsx (compartidos con SuppliersModule.jsx y
 // MovementsModule.jsx) — este wrapper ya no abre ninguna suscripción propia.
-function WarehouseModuleWrapper({ companyId, userName, canManage, storeProducts, locations, stock, movements, warehouseProducts, loadingWarehouse, expiryLots, canViewFinance }) {
+function WarehouseModuleWrapper({ companyId, userName, canManage, storeProducts, locations, stock, movements, warehouseProducts, loadingWarehouse, expiryLots, canViewFinance, canCreateProduct }) {
   return (
     <WarehouseModule
       companyId={companyId} userName={userName} storeProducts={storeProducts} canManage={canManage}
       locations={locations} stock={stock} movements={movements} warehouseProducts={warehouseProducts} loading={loadingWarehouse}
-      expiryLots={expiryLots} canViewFinance={canViewFinance}
+      expiryLots={expiryLots} canViewFinance={canViewFinance} canCreateProduct={canCreateProduct}
     />
   );
 }
@@ -469,7 +469,7 @@ export default function InventoryApp() {
                     storeProducts={products}
                     locations={locations} stock={stock} movements={movements}
                     warehouseProducts={warehouseProducts} loadingWarehouse={loadingWarehouse}
-                    expiryLots={expiryLots} canViewFinance={perms.verMetricas} />
+                    expiryLots={expiryLots} canViewFinance={perms.verMetricas} canCreateProduct={perms.crearProductos} />
                 )}
                 {activeTab === "suppliers" && (
                   <SuppliersModule companyId={companyId} userName={userName}

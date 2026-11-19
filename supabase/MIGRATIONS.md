@@ -26,3 +26,6 @@ Costo por lote/ingreso en compras a proveedor. Nueva tabla `purchase_lots` (RLS:
 
 ## 0049_purchase_lots_remaining.sql
 `purchase_lots.remaining_qty` + triggers que recalculan, ante CUALQUIER cambio de stock (venta, ajuste, salida/transferencia de almacén, venta a proveedor, compra…), el remanente FIFO de cada lote y `cost` = promedio ponderado del stock realmente disponible (stock sin lote se valoriza al costo previo al primer lote; sin stock se conserva el último costo). `products.cost` y `warehouse_products.cost` pasan a numeric(14,4). Aplicada en vivo.
+
+## 0050_send_to_store_inherit_cost.sql
+`send_warehouse_to_inventory` (misma firma) calcula el costo FIFO del lote de almacén que se consume (`_warehouse_consume_cost`: primero stock sin lote, luego el lote más antiguo con remanente), lo divide entre las unidades por empaque y crea un lote de Tienda (`purchase_lots`, catalog 'inventario', proveedor "Transferencia desde Almacén"); el costo promedio de la tienda se recalcula solo (0049). El historial del producto anota el costo heredado. Aplicada en vivo.

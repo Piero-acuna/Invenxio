@@ -28,7 +28,7 @@ import { formatMoney } from "./utils/currency";
 // independiente a exactamente los mismos datos de almacén).
 export default function WarehouseModule({
   companyId, userName, storeProducts = [], canManage,
-  locations, stock, movements, warehouseProducts, loading, expiryLots = [], canViewFinance = false,
+  locations, stock, movements, warehouseProducts, loading, expiryLots = [], canViewFinance = false, canCreateProduct = false,
 }) {
   const { companyCurrency } = useAuth();
   const currencySymbol = companyCurrency.currencySymbol;
@@ -144,6 +144,7 @@ export default function WarehouseModule({
         <MovimientoTab
           locations={locations} warehouseProducts={warehouseProducts} storeProducts={storeProducts}
           companyId={companyId} userName={userName} stockByProduct={stockByProduct} expiryLots={expiryLots}
+          canCreateProduct={canCreateProduct}
         />
       )}
       {wTab === "historial" && <HistorialTab movements={movements} />}
