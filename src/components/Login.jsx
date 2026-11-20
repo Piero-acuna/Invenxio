@@ -5,11 +5,12 @@ import { useState } from "react";
 import {
   Mail, Lock, User, Building2, Eye, EyeOff,
   ArrowRight, RefreshCw, AlertCircle, CheckCircle,
-  ChevronLeft, Layers,
+  ChevronLeft, Layers, Phone,
 } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import { logError } from "../utils/logger";
 import { validatePassword, PASSWORD_HINT } from "../utils/passwordPolicy";
+import { normalizePePhone, PHONE_ERROR } from "../utils/phone";
 import { LegalFooter } from "./legal/LegalLayout";
 import LegalLink from "./legal/LegalLink";
 
@@ -52,6 +53,7 @@ export default function Login() {
   const [confirmPass, setConfirmPass] = useState("");
   const [name,        setName]        = useState("");
   const [company,     setCompany]     = useState("");
+  const [phone,       setPhone]       = useState("");
   const [showPass,    setShowPass]    = useState(false);
   const [loading,     setLoading]     = useState(false);
   const [success,     setSuccess]     = useState("");
@@ -71,6 +73,8 @@ export default function Login() {
     if (mode === "register") {
       if (!name)                              e.name     = "Tu nombre es requerido";
       if (!company)                           e.company  = "El nombre de la empresa es requerido";
+      if (!phone.trim())                      e.phone    = "Tu número de celular es requerido";
+      else if (!normalizePePhone(phone))      e.phone    = PHONE_ERROR;   // "" (solo letras) o inválido
       // Política única (la misma que aplica el servidor en create-employee). Solo en REGISTRO:
       // quien ya tiene una contraseña corta sigue pudiendo iniciar sesión.
       if (password) {
@@ -112,7 +116,7 @@ export default function Login() {
     setLoading(true);
     try {
       if (mode === "login")    await login(email, password);
-      if (mode === "register") await register(email, password, name, company);
+      if (mode === "register") await register(email, password, name, company, normalizePePhone(phone));
     } catch (err) {
       // Mismo caso que arriba: login()/register() ya setean `authError`
       // antes de relanzar — este catch solo evita que la rejection quede
@@ -205,6 +209,9 @@ export default function Login() {
                 </Field>
                 <Field label="Nombre de la empresa" icon={<Building2 size={14} />} error={errors.company}>
                   <Input icon value={company} onChange={e => setCompany(e.target.value)} placeholder="Ej: Distribuidora Lima SAC" error={errors.company} />
+                </Field>
+                <Field label="Celular" icon={<Phone size={14} />} error={errors.phone}>
+                  <Input icon type="tel" inputMode="tel" autoComplete="tel-national" value={phone} onChange={e => setPhone(e.target.value)} placeholder="Ej: 987 654 321" error={errors.phone} />
                 </Field>
                 <p className="text-[11px] text-slate-500 -mt-1">
                   Disponible para empresas en Perú. Se cobra en soles (S/) con tarjeta o Yape mediante Culqi.

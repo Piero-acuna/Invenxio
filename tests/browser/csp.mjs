@@ -173,9 +173,9 @@ console.log("\n══ T4 · Permissions-Policy: cámara, USB y Bluetooth siguen 
   await page.goto(`${BASE}/`, { waitUntil: "load" });
   const feats = await page.evaluate(`(()=>{const p=document.permissionsPolicy||document.featurePolicy;const o={};for(const f of ['camera','usb','bluetooth','microphone','geolocation'])o[f]=p.allowsFeature(f);return o})()`);
   check("camera permitida (escáner de BarcodeUI)", feats.camera === true);
-  check("usb permitida (DeviceSettingsModal)", feats.usb === true);
+  check("usb permitida (DeviceSettingsView)", feats.usb === true);
   const ppHeader = (await (await page.goto(`${BASE}/`)).headers())["permissions-policy"];
-  check("bluetooth NO restringida (su valor por defecto es 'self'; DeviceSettingsModal)", !/bluetooth=\(\)/.test(ppHeader) && !page.viol.some((v) => /bluetooth/i.test(v)), ppHeader.includes("bluetooth") ? "mencionada" : "no mencionada (default)");
+  check("bluetooth NO restringida (su valor por defecto es 'self'; DeviceSettingsView)", !/bluetooth=\(\)/.test(ppHeader) && !page.viol.some((v) => /bluetooth/i.test(v)), ppHeader.includes("bluetooth") ? "mencionada" : "no mencionada (default)");
   check("microphone bloqueada", feats.microphone === false);
   check("geolocation bloqueada", feats.geolocation === false);
   const gum = await page.evaluate(`navigator.mediaDevices.getUserMedia({video:true}).then(s=>{s.getTracks().forEach(t=>t.stop());return 'ok'}).catch(e=>e.name)`);

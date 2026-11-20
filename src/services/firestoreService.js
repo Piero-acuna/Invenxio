@@ -42,6 +42,7 @@ export { subscribeToCollection } from "./firestore/shared";
 export {
   TRIAL_DAYS,
   createCompany,
+  updateMyPhone,
   getUserProfile,
   createUserProfile,
   getCompanyProfile,

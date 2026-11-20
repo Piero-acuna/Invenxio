@@ -63,6 +63,7 @@ export function AuthProvider({ children }) {
       // dispositivo/navegador (a diferencia de localStorage), porque viven
       // en el propio usuario de Supabase Auth, no en el navegador.
       pendingCompanyName: meta.pendingCompanyName || null,
+      pendingPhone: meta.pendingPhone || null,
       // El Dueño asignó una contraseña temporal (create-employee): hay que cambiarla al entrar.
       mustChangePassword: meta.must_change_password === true,
       providerData: (sessionUser.identities || []).map((i) => ({ providerId: i.provider === "google" ? "google.com" : i.provider })),
@@ -117,8 +118,9 @@ export function AuthProvider({ children }) {
             companyName: user.pendingCompanyName,
             ownerUid: user.uid,
             ownerName: user.displayName || "Propietario",
+            phone: user.pendingPhone,
           });
-          await clearPendingMetadata(["pendingCompanyName"]);
+          await clearPendingMetadata(["pendingCompanyName", "pendingPhone"]);
           profile = await getUserProfile(user.uid);
         } else if (attempt < 4) {
           // Posible condición de carrera con register() todavía escribiendo
@@ -230,7 +232,7 @@ export function AuthProvider({ children }) {
     // cuando el listener onAuthStateChange dispare tras volver del redirect.
   }
 
-  async function register(email, password, name, companyNameInput) {
+  async function register(email, password, name, companyNameInput, phone = "") {
     setAuthError("");
     // Se valida ANTES del try: friendlyError() convertiría este mensaje en el genérico "Ocurrió un error".
     const pw = validatePassword(password, { email, name });
@@ -244,16 +246,16 @@ export function AuthProvider({ children }) {
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
-        options: { data: { name, pendingCompanyName: companyNameInput } },
+        options: { data: { name, pendingCompanyName: companyNameInput, pendingPhone: phone || null } },
       });
       if (error) throw error;
       if (data.session) {
         // Confirmación de correo DESACTIVADA: ya hay sesión, creamos la
         // empresa de inmediato y limpiamos el "pendiente" que acabamos de
         // guardar (ya no hace falta, se usó al toque).
-        await createCompany({ companyName: companyNameInput, ownerUid: data.user.id, ownerName: name });
-        await clearPendingMetadata(["pendingCompanyName"]);
-        setUserProfile({ id: data.user.id, name, email, companyId: data.user.id, role: "owner", active: true });
+        await createCompany({ companyName: companyNameInput, ownerUid: data.user.id, ownerName: name, phone });
+        await clearPendingMetadata(["pendingCompanyName", "pendingPhone"]);
+        setUserProfile({ id: data.user.id, name, email, companyId: data.user.id, role: "owner", active: true, phone: phone || null });
         setCompanyId(data.user.id);
         setCompanyName(companyNameInput);
         setCompanyCurrency(LEGACY_DEFAULT_CONFIG);

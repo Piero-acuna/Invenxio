@@ -11,13 +11,21 @@ export const TRIAL_DAYS = 14; // informativo — el valor real vive en create_co
  * una sola función Postgres atómica (create_company). auth.uid() ya debe
  * estar autenticado (se llama justo después de supabase.auth.signUp()).
  */
-export async function createCompany({ companyName, ownerName }) {
+export async function createCompany({ companyName, ownerName, phone = null }) {
   const { data, error } = await supabase.rpc("create_company", {
     p_company_name: companyName,
     p_owner_name: ownerName,
+    p_phone: phone || null,
   });
   assertNoError(error, "createCompany");
   return data; // companyId (== ownerUid)
+}
+
+/** Agrega/cambia/borra ("" → null) el celular del usuario actual (si es Dueño, también el de la empresa). */
+export async function updateMyPhone(phone) {
+  const { data, error } = await supabase.rpc("set_my_phone", { p_phone: phone || "" });
+  assertNoError(error, "updateMyPhone");
+  return data; // celular normalizado o null
 }
 
 export async function getUserProfile(uid) {

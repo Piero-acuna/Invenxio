@@ -16,7 +16,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Precio mensual en Soles (Culqi solo afilia comercios en Perú). */
-export const PLAN_AMOUNT_SOLES = 65.99;
+export const PLAN_AMOUNT_SOLES = 75.99;
 
 /** Mismo monto en céntimos — Culqi cobra en la menor unidad de la moneda. */
 export const PLAN_AMOUNT_CENTS = Math.round(PLAN_AMOUNT_SOLES * 100);

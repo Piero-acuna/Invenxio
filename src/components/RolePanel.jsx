@@ -17,9 +17,11 @@ import {
 import { SUPPORT, supportLinks } from "../config/support";
 import { PERMISSION_GROUPS, defaultPermissions, getEffectivePermissions } from "../config/permissions";
 import { logAndGetErrorMessage } from "../utils/errors";
+import { normalizePePhone, formatPePhone, PHONE_ERROR } from "../utils/phone";
+import { updateMyPhone } from "../services/firestoreService";
 import { validatePassword, generateTempPassword } from "../utils/passwordPolicy";
 import PaywallScreen from "./PaywallScreen";
-import DeviceSettingsModal from "./DeviceSettingsModal";
+import DeviceSettingsView from "./DeviceSettingsView";
 import EinvoiceSettings from "./EinvoiceSettings";
 import EinvoiceDocuments from "./EinvoiceDocuments";
 
@@ -179,9 +181,8 @@ export default function RolePanelPage({
   companyCurrency,
   subscription, isBlocked, trialDaysLeft, companyId, getIdToken,
 }) {
-  const [tab,      setTab]      = useState("perfil"); // "perfil" | "equipo" | "facturacion" | "soporte"
+  const [tab,      setTab]      = useState("perfil"); // "perfil" | "equipo" | "facturacion" | "dispositivos" | "soporte"
   const [showForm, setShowForm] = useState(false);
-  const [showDevices, setShowDevices] = useState(false);
   const isOwner = userProfile?.role === "owner";
   const tabCls = (id) => `flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors ${tab === id ? "text-amber-400 border-b-2 border-amber-400" : "text-slate-500 hover:text-slate-300"}`;
 
@@ -195,8 +196,7 @@ export default function RolePanelPage({
           <button onClick={() => setTab("perfil")} className={tabCls("perfil")}><UserIcon size={13} /> Mis Datos</button>
           {canManage && <button onClick={() => setTab("equipo")} className={tabCls("equipo")}><Users size={13} /> Equipo</button>}
           {isOwner && <button onClick={() => setTab("facturacion")} className={tabCls("facturacion")}><Receipt size={13} /> Facturación</button>}
-          <button onClick={() => setShowDevices(true)} title="Configurar lector de código de barras e impresora"
-            className="flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs sm:text-sm font-semibold whitespace-nowrap text-slate-500 hover:text-slate-300 transition-colors">
+          <button onClick={() => setTab("dispositivos")} title="Configurar lector de código de barras e impresora" className={tabCls("dispositivos")}>
             <ScanBarcode size={13} /> Dispositivos
           </button>
           <button onClick={() => setTab("soporte")} className={tabCls("soporte")}><LifeBuoy size={13} /> Soporte</button>
@@ -226,11 +226,10 @@ export default function RolePanelPage({
           {tab === "facturacion" && isOwner && (
             <BillingTab billing={billing} onSave={onSaveBilling} companyId={companyId} />
           )}
+          {tab === "dispositivos" && <DeviceSettingsView />}
           {tab === "soporte" && <SupportTab />}
         </div>
       </div>
-
-      {showDevices && <DeviceSettingsModal onClose={() => setShowDevices(false)} />}
     </section>
   );
 }
@@ -317,6 +316,7 @@ function PerfilTab({ userProfile, companyName, subscription, isBlocked, trialDay
 
       <Row label="Rol" value={isOwner ? "Dueño" : "Empleado"} />
       <Row label="Empresa" value={companyName} />
+      <PhoneRow initialPhone={userProfile.phone} />
       <Row label="Estado" value={userProfile.active === false ? "Desactivado" : "Activo"} />
 
       {isOwner && (
@@ -342,6 +342,55 @@ function PerfilTab({ userProfile, companyName, subscription, isBlocked, trialDay
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+// ── Celular del usuario (se pide al crear la cuenta; aquí se ve y se puede agregar/corregir) ──
+function PhoneRow({ initialPhone }) {
+  const [phone, setPhone] = useState(initialPhone || "");
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function save() {
+    const normalized = normalizePePhone(draft);
+    if (draft.trim() !== "" && !normalized) { setError(PHONE_ERROR); return; }   // vacío = borrar el dato
+    setSaving(true); setError("");
+    try {
+      const saved = await updateMyPhone(normalized);
+      setPhone(saved || "");
+      setEditing(false);
+    } catch (e) {
+      setError(logAndGetErrorMessage(e, "Error al guardar el celular:", "No se pudo guardar el celular."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!editing) {
+    return (
+      <div className="flex items-center justify-between text-xs">
+        <span className="text-slate-500 uppercase tracking-wider">Celular</span>
+        <span className="flex items-center gap-2">
+          <span className={phone ? "text-slate-200 font-medium" : "text-slate-500"}>{phone ? formatPePhone(phone) : "Sin registrar"}</span>
+          <button type="button" onClick={() => { setDraft(phone); setError(""); setEditing(true); }}
+            className="text-amber-400 hover:text-amber-300 underline text-[11px]">{phone ? "Cambiar" : "Agregar"}</button>
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor="my-phone" className="text-xs text-slate-500 uppercase tracking-wider block">Celular</label>
+      <div className="flex gap-2">
+        <input id="my-phone" type="tel" inputMode="tel" value={draft} onChange={e => setDraft(e.target.value)} placeholder="Ej: 987 654 321"
+          className="flex-1 px-3 py-1.5 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-200 focus:outline-none focus:border-amber-500" />
+        <button type="button" onClick={save} disabled={saving} className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 text-slate-900 hover:bg-amber-400 disabled:opacity-50">Guardar</button>
+        <button type="button" onClick={() => setEditing(false)} disabled={saving} className="px-3 py-1.5 rounded-lg text-xs text-slate-300 border border-slate-700 hover:bg-slate-800">Cancelar</button>
+      </div>
+      {error && <p className="text-[11px] text-red-400">{error}</p>}
     </div>
   );
 }

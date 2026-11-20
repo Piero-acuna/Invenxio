@@ -12,7 +12,7 @@ import { buildEmptyPresentation, qtyInputProps } from "../../utils/packaging";
 import { calcProfit, calcMarginPercent } from "../../utils/finance";
 import { formatMoney } from "../../utils/currency";
 
-const PresentationsEditor = ({ presentations, onChange, currencySymbol, onScanRequest, cost, unitType = "unidad" }) => {
+const PresentationsEditor = ({ presentations, onChange, currencySymbol, onScanRequest, onBarcodeCommit, barcodeNotice, cost, unitType = "unidad" }) => {
   const updateRow = (i, patch) => onChange(presentations.map((x, xi) => (xi === i ? { ...x, ...patch } : x)));
   const removeRow = (i) => onChange(presentations.filter((_, xi) => xi !== i));
   const addRow = () => onChange([...presentations, buildEmptyPresentation()]);
@@ -34,6 +34,15 @@ const PresentationsEditor = ({ presentations, onChange, currencySymbol, onScanRe
           <Plus size={12} /> Agregar
         </button>
       </div>
+
+      {barcodeNotice && (
+        <p role="status" className={`text-[11px] rounded-lg px-2.5 py-1.5 border ${
+          barcodeNotice.type === "warn" ? "text-amber-300 bg-amber-500/10 border-amber-500/30"
+          : barcodeNotice.type === "ok" ? "text-emerald-300 bg-emerald-500/10 border-emerald-500/30"
+          : "text-sky-300 bg-sky-500/10 border-sky-500/30"}`}>
+          {barcodeNotice.msg}
+        </p>
+      )}
 
       <div className="space-y-2.5">
         {presentations.map((pres, i) => (
@@ -67,7 +76,10 @@ const PresentationsEditor = ({ presentations, onChange, currencySymbol, onScanRe
                 <label className="text-[10px] text-slate-500 mb-0.5 block">Código de barras</label>
                 <div className="flex gap-1">
                   <input value={pres.barcode} onChange={e => updateRow(i, { barcode: e.target.value })}
+                    onBlur={e => onBarcodeCommit?.(i, e.target.value)}
+                    onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); onBarcodeCommit?.(i, e.currentTarget.value); } }}
                     placeholder="Auto"
+                    aria-label={`Código de barras de ${pres.name || "la presentación"}`}
                     className="w-full min-w-0 px-2 py-1.5 bg-slate-800 border border-slate-700 rounded-lg text-xs text-slate-200 font-mono placeholder-slate-500 focus:outline-none focus:border-amber-500 transition-colors" />
                   <button type="button" onClick={() => onScanRequest(i)} title="Escanear" aria-label="Escanear código de barras"
                     className="shrink-0 px-2 py-1.5 bg-slate-700 hover:bg-slate-600 border border-slate-600 text-slate-300 rounded-lg transition-colors">

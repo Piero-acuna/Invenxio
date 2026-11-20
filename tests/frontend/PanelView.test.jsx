@@ -2,9 +2,9 @@ import "./setup.mjs";
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { useState } from "react";
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/react";
 import RolePanelPage, { RolePanelButton } from "../../src/components/RolePanel.jsx";
-afterEach(cleanup);
+afterEach(() => { cleanup(); delete globalThis.__svc; });
 
 // Mini-layout equivalente al de InventorySystem: navbar fijo + módulo (oculto, no desmontado) o Panel.
 function Shell() {
@@ -44,4 +44,37 @@ test("las pestañas del Panel funcionan en la vista y Dispositivos abre su modal
   fireEvent.click(screen.getByText("Soporte"));
   assert.ok([...document.querySelectorAll("a")].some(a => a.getAttribute("href")?.startsWith("https://wa.me/")));
   assert.ok(screen.getByRole("region", { name: "Panel" }));
+});
+
+test("Dispositivos es una pestaña más del Panel (sin modal)", () => {
+  render(<Shell />);
+  fireEvent.click(screen.getByLabelText("Abrir panel"));
+  fireEvent.click(screen.getByText("Dispositivos"));
+  assert.ok(screen.getByTestId("device-settings"));
+  assert.equal(document.querySelector(".fixed.inset-0"), null);
+  assert.equal(screen.queryByRole("dialog"), null);
+  assert.ok(screen.getByText("Guardar configuración"));
+  fireEvent.click(screen.getByText("Mis Datos"));                       // se puede volver a otra pestaña
+  assert.equal(screen.queryByTestId("device-settings"), null);
+  assert.ok(screen.getByRole("region", { name: "Panel" }));
+});
+
+test("Mis Datos muestra el celular y permite agregarlo/cambiarlo (validado y guardado vía RPC)", async () => {
+  const saved = [];
+  globalThis.__svc = { updateMyPhone: async p => { saved.push(p); return p; } };
+  render(<RolePanelPage userProfile={{ id: "u", role: "owner", name: "J", email: "j@x.com", phone: "987654321" }} companyName="Maya" canManage={false} employees={[]} />);
+  assert.ok(screen.getByText("+51 987 654 321"));
+  fireEvent.click(screen.getByText("Cambiar"));
+  fireEvent.change(screen.getByLabelText("Celular"), { target: { value: "123" } });
+  fireEvent.click(screen.getByText("Guardar"));
+  assert.ok(screen.getByText(/9 dígitos que empiece con 9/));
+  assert.equal(saved.length, 0);
+  fireEvent.change(screen.getByLabelText("Celular"), { target: { value: "912 345 678" } });
+  fireEvent.click(screen.getByText("Guardar"));
+  await waitFor(() => screen.getByText("+51 912 345 678"));
+  assert.deepEqual(saved, ["912345678"]);
+});
+test("Mis Datos sin celular: 'Sin registrar' + Agregar", () => {
+  render(<RolePanelPage userProfile={{ id: "u", role: "employee", name: "E", email: "e@x.com" }} companyName="Maya" canManage={false} employees={[]} />);
+  assert.ok(screen.getByText("Sin registrar")); assert.ok(screen.getByText("Agregar"));
 });

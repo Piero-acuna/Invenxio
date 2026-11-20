@@ -124,6 +124,7 @@ import {
   getSellablePresentations, toEditablePresentations,
 } from "../utils/packaging";
 import PresentationsEditor from "../components/inventory/PresentationsEditor";
+import useBarcodeAutofill from "../hooks/useBarcodeAutofill";
 
 // ══════════════════════════════════════════════════════════════════════════════
 // MODULE 1 — INVENTORY
@@ -650,17 +651,17 @@ const InventoryModule = ({
   //                                       presentación #i del formulario
   //                                       correspondiente (Unidad, Pack,
   //                                       Caja... cada una tiene el suyo).
+  const newBarcodes  = useBarcodeAutofill({ form: newProd,  setForm: setNewProd,  autofill: true });
+  const editBarcodes = useBarcodeAutofill({ form: editForm, setForm: setEditForm, autofill: false });
   const handleBarcodeScan = (code) => {
     if (scannerTarget === "whNew") {
       // Producto nuevo de Almacén: un solo código de barras por producto.
       setNewProd(p => ({ ...p, whBarcode: code }));
     } else if (scannerTarget && typeof scannerTarget === "object") {
+      // Misma ruta que teclear/lector USB: valida duplicados entre presentaciones y, en "Nuevo
+      // Producto" con el nombre vacío, autocompleta con Open Food Facts.
       const { form, index } = scannerTarget;
-      const setter = form === "edit" ? setEditForm : setNewProd;
-      setter(p => ({
-        ...p,
-        presentations: p.presentations.map((pres, i) => (i === index ? { ...pres, barcode: code } : pres)),
-      }));
+      (form === "edit" ? editBarcodes : newBarcodes).commit(index, code);
     }
     setScannerTarget(null);
   };
@@ -985,7 +986,7 @@ const InventoryModule = ({
                 <FileSpreadsheet size={15} /> <span className="hidden sm:inline">Importar</span> Almacén
               </button>
             )}
-            <button onClick={() => { setShowNewProd(true); setSaveError(""); setNewProd(p => ({ ...p, destino: "inventario", sku: nextSku })); }}
+            <button onClick={() => { setShowNewProd(true); setSaveError(""); newBarcodes.clearNotice(); setNewProd(p => ({ ...p, destino: "inventario", sku: nextSku })); }}
               className="flex items-center gap-2 px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-900 font-bold text-sm rounded-lg transition-colors">
               <Plus size={15} /> Producto
             </button>
@@ -1390,6 +1391,7 @@ const InventoryModule = ({
                     onChange={(presentations) => setNewProd(p => ({ ...p, presentations }))}
                     currencySymbol={currencySymbol}
                     onScanRequest={(index) => setScannerTarget({ form: "new", index })}
+                    onBarcodeCommit={newBarcodes.commit} barcodeNotice={newBarcodes.notice}
                     cost={canViewFinance ? Number(newProd.cost) || 0 : undefined}
                     unitType={newProd.unitType}
                   />
@@ -1772,6 +1774,7 @@ const InventoryModule = ({
                 onChange={(presentations) => setEditForm(p => ({ ...p, presentations }))}
                 currencySymbol={currencySymbol}
                 onScanRequest={(index) => setScannerTarget({ form: "edit", index })}
+                onBarcodeCommit={editBarcodes.commit} barcodeNotice={editBarcodes.notice}
                 cost={canViewFinance ? Number(editForm.cost) || 0 : undefined}
                 unitType={editForm.unitType}
               />

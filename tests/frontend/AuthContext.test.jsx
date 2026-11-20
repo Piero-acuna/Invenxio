@@ -115,9 +115,10 @@ test("register: contraseña débil se rechaza ANTES de signUp, con el mensaje re
   await rejectsWith(() => globalThis.__ctx.register("ana@x.pe", "abc12345", "Ana", "Mi Tienda"), /Mínimo 10/);
   assert.equal(fake.calls.signUp.length, 0);
   await waitFor(() => assert.match(globalThis.__ctx.authError, /Mínimo 10/));
-  await act(async () => { await globalThis.__ctx.register("ana@x.pe", STRONG, "Ana", "Mi Tienda"); });
+  await act(async () => { await globalThis.__ctx.register("ana@x.pe", STRONG, "Ana", "Mi Tienda", "987654321"); });
   assert.equal(fake.calls.signUp.length, 1);
   assert.equal(fake.calls.signUp[0].password, STRONG);
+  assert.equal(fake.calls.signUp[0].options.data.pendingPhone, "987654321");   // sobrevive a la confirmación de correo
 });
 
 test("telemetría: AuthContext pasa el token de sesión (y lo retira al cerrar sesión) para asociar errores al usuario", async () => {

@@ -29,3 +29,6 @@ Costo por lote/ingreso en compras a proveedor. Nueva tabla `purchase_lots` (RLS:
 
 ## 0050_send_to_store_inherit_cost.sql
 `send_warehouse_to_inventory` (misma firma) calcula el costo FIFO del lote de almacén que se consume (`_warehouse_consume_cost`: primero stock sin lote, luego el lote más antiguo con remanente), lo divide entre las unidades por empaque y crea un lote de Tienda (`purchase_lots`, catalog 'inventario', proveedor "Transferencia desde Almacén"); el costo promedio de la tienda se recalcula solo (0049). El historial del producto anota el costo heredado. Aplicada en vivo.
+
+## 0051_signup_phone.sql
+`users.phone` / `companies.phone` (celular peruano de 9 dígitos, check de formato). `create_company(p_company_name, p_owner_name, p_phone default null)` guarda el celular en usuario y empresa (firma anterior eliminada; la de 4 parámetros sigue delegando). `_normalize_pe_phone()` acepta +51/espacios/guiones. `set_my_phone(p_phone)`: cada usuario agrega/cambia/borra su celular desde "Mis Datos". Aplicada en vivo.

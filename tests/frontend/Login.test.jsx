@@ -19,7 +19,7 @@ const submitBtn = (name) => screen.getAllByRole("button").find((b) => b.textCont
 const STRONG = "Tomate azul bajo la lluvia 77";
 
 function fillRegister(password, confirm = password) {
-  fill("Ej: Juan García", "Juan García"); fill("Ej: Distribuidora Lima SAC", "Mi Tienda SAC"); fill("correo@empresa.com", "juan@tienda.pe");
+  fill("Ej: Juan García", "Juan García"); fill("Ej: Distribuidora Lima SAC", "Mi Tienda SAC"); fill("correo@empresa.com", "juan@tienda.pe"); fill("Ej: 987 654 321", "+51 987-654-321");
   const pw = screen.getAllByPlaceholderText("••••••••"); fireEvent.change(pw[0], { target: { value: password } }); fireEvent.change(pw[1], { target: { value: confirm } });
   fireEvent.click(screen.getByRole("checkbox"));   // aceptar Términos y Privacidad (obligatorio al registrarse)
 }
@@ -58,4 +58,22 @@ test("LOGIN: quien ya tiene una contraseña corta SIGUE pudiendo entrar (la pol�
   fireEvent.click(submitBtn("Iniciar Sesión"));
   await waitFor(() => assert.equal(calls.login.length, 1));
   assert.deepEqual(calls.login[0], ["viejo@tienda.pe", "123456"]);
+});
+
+test("REGISTRO: el celular es obligatorio y debe ser válido; se envía normalizado (9 dígitos)", async () => {
+  const calls = setAuth(); render(<Login />); goRegister(); fillRegister(STRONG);
+  fill("Ej: 987 654 321", "");
+  fireEvent.click(submitBtn("Crear Cuenta"));
+  await waitFor(() => assert.ok(screen.getByText(/celular es requerido/)));
+  fill("Ej: 987 654 321", "abc");
+  fireEvent.click(submitBtn("Crear Cuenta"));
+  await waitFor(() => assert.ok(screen.getByText(/9 dígitos que empiece con 9/)));
+  fill("Ej: 987 654 321", "812345678");
+  fireEvent.click(submitBtn("Crear Cuenta"));
+  await waitFor(() => assert.ok(screen.getByText(/9 dígitos que empiece con 9/)));
+  assert.equal(calls.register.length, 0);
+  fill("Ej: 987 654 321", "+51 987 654 321");
+  fireEvent.click(submitBtn("Crear Cuenta"));
+  await waitFor(() => assert.equal(calls.register.length, 1));
+  assert.equal(calls.register[0][4], "987654321");
 });
