@@ -1,6 +1,6 @@
 // Emisor propio: arma el UBL, lo firma con el certificado de la empresa y lo envía directo a SUNAT.
 // Mismo contrato que api/_apisperu.js (emitInvoice) para que api/sunat.js use uno u otro.
-import { decryptSecret } from "./_crypto.js";
+import { decryptSecret, secretAad } from "./_crypto.js";
 import { buildInvoiceXml, fileBaseName } from "./_ubl.js";
 import { buildNoteXml, buildVoidedXml, buildSummaryXml } from "./_ublDocs.js";
 import { loadPfx, signUbl, verifySignature } from "./_sign.js";
@@ -8,8 +8,9 @@ import { buildZip, sendBill, sendSummary, getStatus } from "./_sunatSoap.js";
 
 /** Credenciales ya descifradas de la fila de einvoice_settings (lanza si no se pueden usar). */
 export function readCredentials(settings) {
-  const pfx = loadPfx(decryptSecret(settings.cert_pfx_enc), decryptSecret(settings.cert_pass_enc));
-  return { pfx, solUser: settings.sol_user, solPass: decryptSecret(settings.sol_pass_enc) };
+  const aad = (field) => secretAad(settings.company_id, field);   // v2 liga el cifrado a empresa+campo; v1 lo ignora
+  const pfx = loadPfx(decryptSecret(settings.cert_pfx_enc, aad("cert_pfx_enc")), decryptSecret(settings.cert_pass_enc, aad("cert_pass_enc")));
+  return { pfx, solUser: settings.sol_user, solPass: decryptSecret(settings.sol_pass_enc, aad("sol_pass_enc")) };
 }
 
 /**

@@ -28,10 +28,16 @@ import { emitInvoice, renderPdf } from "./_apisperu.js";
 import { buildInvoicePayload, resolveClient, saleTotal, limaIso } from "./_sunatPayload.js";
 import { CREDIT_REASONS, DEBIT_REASONS, FULL_COPY_REASONS, summaryId } from "./_ublDocs.js";
 import { loadPfx } from "./_sign.js";
-import { encryptSecret, encryptionConfigured } from "./_crypto.js";
+import { encryptSecret, encryptionConfigured, readSecret, secretAad } from "./_crypto.js";
 import { isRuc, round2 } from "./_sunatValidation.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** ¿Mismo conjunto de ids (sin importar orden ni mayúsculas)? */
+const sameIds = (a, b) => {
+  const x = [...new Set((a || []).map((i) => String(i).toLowerCase()))].sort();
+  const y = [...new Set((b || []).map((i) => String(i).toLowerCase()))].sort();
+  return x.length === y.length && x.every((v, i) => v === y[i]);
+};
 const PENDING_STALE_MS = 2 * 60_000;
 const MAX_LINES = 100;
 
@@ -43,6 +49,11 @@ const VOID_WINDOW_DAYS = 7;
 const DIRECT_ONLY = "Las notas de crédito/débito y las bajas solo están disponibles con el emisor directo a SUNAT.";
 const POLL_TRIES = 3;
 const POLL_WAIT_MS = 2000;
+// M-04: la función vive 60 s (vercel.json). Cada llamada a SUNAT puede tardar hasta 30 s (_sunatSoap.js), así que
+// la consulta inline del ticket solo se intenta si queda tiempo para espera + una llamada completa; si no, la baja
+// queda "pending" con su ticket ya guardado y el usuario la resuelve con «Consultar estado».
+const FUNCTION_BUDGET_MS = 55_000;
+const SOAP_TIMEOUT_MS = 30_000;
 
 function summary(doc, extra = {}) {
   return {
@@ -74,6 +85,7 @@ export function createHandler(overrides = {}) {
     emitDirect: lazyDirect.emitDirect,
     pdfDirect: lazyDirect.pdfDirect,
     now: () => new Date(),
+    clock: () => Date.now(),   // reloj monotónico para el presupuesto de tiempo (inyectable en pruebas)
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     submitSummary: lazyDirect.submitSummary,
     checkTicket: lazyDirect.checkTicket,
@@ -128,7 +140,10 @@ export function createHandler(overrides = {}) {
     if (typeof b.apiToken === "string" && b.apiToken.trim()) {
       const t = b.apiToken.trim();
       if (t.length < 20 || t.length > 4000 || /\s/.test(t)) throw fail(400, "El token del proveedor no parece válido.");
-      token = t;
+      if (!encryptionConfigured()) {
+        throw fail(503, "El servidor aún no tiene la clave de cifrado (EINVOICE_ENCRYPTION_KEY). Configúrala en Vercel antes de guardar el token del proveedor.");
+      }
+      token = encryptSecret(t, secretAad(companyId, "api_token"));   // M-03: el token ya no se guarda en texto plano
     }
     row.api_token = token;
 
@@ -147,15 +162,15 @@ export function createHandler(overrides = {}) {
     }
     if (typeof b.solPassword === "string" && b.solPassword) {
       if (b.solPassword.length > 100) throw fail(400, "La clave SOL no es válida.");
-      row.sol_pass_enc = encryptSecret(b.solPassword);
+      row.sol_pass_enc = encryptSecret(b.solPassword, secretAad(companyId, "sol_pass_enc"));
     }
     if (typeof b.certificate === "string" && b.certificate) {
       if (b.certificate.length > 400_000) throw fail(400, "El archivo del certificado es demasiado grande.");
       if (typeof b.certPassword !== "string" || !b.certPassword) throw fail(400, "Indica la contraseña del certificado.");
       let pfx;
       try { pfx = loadPfx(b.certificate, b.certPassword); } catch (e) { throw fail(400, e.message); }
-      row.cert_pfx_enc = encryptSecret(b.certificate.replace(/\s+/g, ""));
-      row.cert_pass_enc = encryptSecret(b.certPassword);
+      row.cert_pfx_enc = encryptSecret(b.certificate.replace(/\s+/g, ""), secretAad(companyId, "cert_pfx_enc"));
+      row.cert_pass_enc = encryptSecret(b.certPassword, secretAad(companyId, "cert_pass_enc"));
       row.cert_subject = String(pfx.subject || "").slice(0, 200) || null;
       row.cert_expires_at = pfx.notAfter.toISOString();
     }
@@ -224,6 +239,12 @@ export function createHandler(overrides = {}) {
       .from("electronic_documents").select("*").eq("company_id", companyId).eq("sale_key", saleKey).maybeSingle();
     if (exErr) throw exErr;
 
+    // L-03: el comprobante existente se identifica por la PRIMERA línea (sale_key); antes se devolvía sin comprobar
+    // que las demás líneas fueran las mismas. Si la selección actual no coincide con la del comprobante, es otra venta.
+    if (existing && !sameIds(existing.transaction_ids, ids)) {
+      throw fail(409, "Ya existe un comprobante emitido con otras líneas de esta venta. Revisa las líneas seleccionadas.");
+    }
+
     if (!existing) {
       // Otra emisión que ya cubra alguna de estas líneas (evita facturar dos veces la misma venta).
       const { data: overlap, error: ovErr } = await admin
@@ -245,12 +266,15 @@ export function createHandler(overrides = {}) {
       }
     } else {
       const serie = tipoDoc === "01" ? settings.serie_factura : settings.serie_boleta;
-      const { data: n, error: nErr } = await admin.rpc("next_einvoice_number", { p_company: companyId, p_serie: serie });
-      if (nErr) throw nErr;
-      const ins = await admin.from("electronic_documents").insert({
-        company_id: companyId, sale_key: saleKey, transaction_ids: ids, tipo_doc: tipoDoc, serie, correlativo: n,
-        status: "pending", environment: settings.environment, provider: settings.provider, created_by: caller.id,
-      }).select("*").single();
+      // L-02: numerar e insertar en UNA transacción (create_einvoice_document): si el insert falla, el
+      // correlativo no se gasta y no queda un hueco en la numeración.
+      const ins = await admin.rpc("create_einvoice_document", {
+        p_company: companyId, p_serie: serie,
+        p_fields: {
+          sale_key: saleKey, transaction_ids: ids, tipo_doc: tipoDoc,
+          status: "pending", environment: settings.environment, provider: settings.provider, created_by: caller.id,
+        },
+      });
       if (ins.error) {
         if (ins.error.code === "23505") throw fail(409, "Este comprobante ya se está emitiendo.");
         throw ins.error;
@@ -275,7 +299,7 @@ export function createHandler(overrides = {}) {
 
     const r = (doc.provider || settings.provider) === "sunat"
       ? await d.emitDirect({ settings, payload: built.payload, fetchFn: d.fetchFn })
-      : await d.emit({ token: settings.api_token, payload: built.payload, fetchFn: d.fetchFn });
+      : await d.emit({ token: readSecret(settings.api_token, secretAad(companyId, "api_token")), payload: built.payload, fetchFn: d.fetchFn });
     const status = r.outcome; // accepted | rejected | error
     const patch = {
       status, sunat_code: r.code ?? null, sunat_message: r.message ?? null, hash: r.hash ?? null,
@@ -374,13 +398,14 @@ export function createHandler(overrides = {}) {
 
     if (!doc) {
       const serie = NOTE_SERIES[kind][ref.tipo_doc];
-      const { data: n, error: nErr } = await admin.rpc("next_einvoice_number", { p_company: companyId, p_serie: serie });
-      if (nErr) throw nErr;
-      const ins = await admin.from("electronic_documents").insert({
-        company_id: companyId, sale_key: requestId, transaction_ids: [], tipo_doc: kind, serie, correlativo: n,
-        status: "pending", environment: settings.environment, provider: "sunat", created_by: caller.id,
-        ref_document_id: ref.id, ref_number: docNumber(ref.serie, ref.correlativo), reason_code: reasonCode, reason: reasonText,
-      }).select("*").single();
+      const ins = await admin.rpc("create_einvoice_document", {
+        p_company: companyId, p_serie: serie,
+        p_fields: {
+          sale_key: requestId, transaction_ids: [], tipo_doc: kind,
+          status: "pending", environment: settings.environment, provider: "sunat", created_by: caller.id,
+          ref_document_id: ref.id, ref_number: docNumber(ref.serie, ref.correlativo), reason_code: reasonCode, reason: reasonText,
+        },
+      });
       if (ins.error) {
         if (ins.error.code === "23505") throw fail(409, "Esta nota ya se está emitiendo.");
         throw ins.error;
@@ -420,9 +445,10 @@ export function createHandler(overrides = {}) {
     return { doc: { ...doc, ...patch }, outcome: r.outcome, message: r.message || null };
   }
 
-  async function pollTicket(admin, doc, settings) {
+  async function pollTicket(admin, doc, settings, deadline = Infinity) {
     let last = { doc, outcome: "pending", message: null };
     for (let i = 0; i < POLL_TRIES; i++) {
+      if (deadline - d.clock() < POLL_WAIT_MS + SOAP_TIMEOUT_MS) break;   // sin tiempo: se deja pendiente
       await d.sleep(POLL_WAIT_MS);
       last = await applyTicket(admin, last.doc, settings);
       if (last.outcome === "accepted" || last.outcome === "rejected") break;
@@ -438,6 +464,7 @@ export function createHandler(overrides = {}) {
   }
 
   async function voidDoc(admin, caller, companyId, b) {
+    const deadline = d.clock() + FUNCTION_BUDGET_MS;
     const settings = await requireDirect(admin, companyId);
     const target = await loadDoc(admin, companyId, b.documentId);
     if (!["01", "03", "07", "08"].includes(target.tipo_doc) || target.status !== "accepted" || !target.payload) {
@@ -500,7 +527,7 @@ export function createHandler(overrides = {}) {
     if (r.outcome !== "pending") {
       return { ok: false, retryable: r.outcome === "error", error: r.message || "No se pudo enviar la baja.", document: summary(doc) };
     }
-    return voidResult(await pollTicket(admin, doc, settings));
+    return voidResult(await pollTicket(admin, doc, settings, deadline));
   }
 
   async function checkStatus(admin, companyId, b) {
@@ -524,7 +551,7 @@ export function createHandler(overrides = {}) {
     } else {
       const settings = await loadSettings(admin, companyId);
       if (!settings?.api_token) throw fail(400, "Falta el token del proveedor.");
-      buf = await d.pdf({ token: settings.api_token, payload: doc.payload, fetchFn: d.fetchFn });
+      buf = await d.pdf({ token: readSecret(settings.api_token, secretAad(companyId, "api_token")), payload: doc.payload, fetchFn: d.fetchFn });
     }
     if (!buf) throw fail(502, "No se pudo generar el PDF del comprobante.");
     res.setHeader("Content-Type", "application/pdf");

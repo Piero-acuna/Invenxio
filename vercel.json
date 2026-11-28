@@ -3,6 +3,10 @@
     {
       "path": "/api/cron-inactive-accounts",
       "schedule": "0 9 * * *"
+    },
+    {
+      "path": "/api/cron-reconcile-payments",
+      "schedule": "30 9 * * *"
     }
   ],
   "rewrites": [
@@ -35,7 +39,7 @@
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' https://checkout.culqi.com; style-src 'self' 'unsafe-inline' https://checkout.culqi.com; img-src 'self' data: blob: https://*.culqi.com; font-src 'self' data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.culqi.com https://world.openfoodfacts.org; frame-src 'self' https://*.culqi.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests"
+          "value": "default-src 'self'; script-src 'self' https://checkout.culqi.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://checkout.culqi.com; img-src 'self' data: blob: https://*.culqi.com; font-src 'self' data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.culqi.com https://world.openfoodfacts.org; frame-src 'self' https://*.culqi.com https://challenges.cloudflare.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests"
         },
         {
           "key": "Strict-Transport-Security",
@@ -65,10 +69,13 @@
       "maxDuration": 60
     },
     "api/culqi-charge.js": {
-      "maxDuration": 30
+      "maxDuration": 60
     },
     "api/sunat.js": {
-      "maxDuration": 40
+      "maxDuration": 60
+    },
+    "api/cron-reconcile-payments.js": {
+      "maxDuration": 60
     }
   }
 }

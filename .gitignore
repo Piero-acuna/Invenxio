@@ -30,3 +30,13 @@ dist-ssr
 
 # Credenciales del operador para scripts/grant-access.mjs (contiene contraseña)
 .env.admin
+
+# Cualquier archivo de entorno con valores reales (la plantilla .env.example SÍ se versiona)
+.env
+.env.*
+!.env.example
+# Scripts con credenciales temporales (scripts/reencrypt-einvoice.mjs)
+.env.reencrypt
+
+# Zip de código generado con `npm run pack:src`
+invenxio-src.zip

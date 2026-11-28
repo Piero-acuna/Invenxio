@@ -36,10 +36,10 @@ const errPosts = () => apiPosts.filter((x) => x.path === "/api/client-error" && 
 const srv = await startServer({ onApi: (x) => apiPosts.push(x), port: PORT, vercelJson: process.env.VERCEL_JSON || path.join(ROOT, "vercel.json"), publicDir: PUBLIC });
 const browser = await puppeteer.launch({ executablePath: await chromium.executablePath(), headless: "shell", args: ["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--ignore-certificate-errors"] });
 
-async function newPage({ session, onUserPut } = {}) {
+async function newPage({ session, onUserPut, mustChange = false } = {}) {
   const ctx = await browser.createBrowserContext();
   const page = await ctx.newPage();
-  page.viol = []; page.reqs = []; page.puts = []; page.signups = []; page.tokens = []; page.tokenStatus = 400;
+  page.viol = []; page.reqs = []; page.rpcs = []; page.mustChange = mustChange; page.puts = []; page.signups = []; page.tokens = []; page.tokenStatus = 400;
   page.on("console", (m) => { const t = m.text(); if (/Content Security Policy|Refused to|violates the following/i.test(t)) page.viol.push(t.slice(0, 200)); });
   if (session !== undefined) await page.evaluateOnNewDocument((k, v) => { if (!sessionStorage.getItem("__seeded")) { localStorage.setItem(k, v); sessionStorage.setItem("__seeded", "1"); } }, STORAGE_KEY, session);
   await page.setRequestInterception(true);
@@ -49,13 +49,15 @@ async function newPage({ session, onUserPut } = {}) {
     page.reqs.push(`${r.method()} ${u.pathname}`);
     const json = (status, body) => r.respond({ status, contentType: "application/json", headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" }, body: JSON.stringify(body) });
     if (r.method() === "OPTIONS") return json(204, {});
-    if (u.pathname === "/auth/v1/user" && r.method() === "PUT") { const b = JSON.parse(r.postData() || "{}"); page.puts.push(b); return json(200, userObj(b.data?.must_change_password)); }
-    if (u.pathname === "/auth/v1/user") return json(200, userObj(true));
+    if (u.pathname === "/auth/v1/user" && r.method() === "PUT") { const b = JSON.parse(r.postData() || "{}"); page.puts.push(b); return json(200, userObj(undefined)); }
+    // L-01: la marca la apaga el SERVIDOR (complete_password_change); aquí se simula que lo hace tras el cambio de contraseña.
+    if (u.pathname === "/rest/v1/rpc/complete_password_change") { page.rpcs.push(r.method()); const was = page.mustChange; page.mustChange = false; return json(200, was); }
+    if (u.pathname === "/auth/v1/user") return json(200, userObj(undefined));
     if (u.pathname === "/auth/v1/signup") { page.signups.push(r.postData()); return json(200, { user: userObj() }); }
     if (u.pathname === "/auth/v1/token") { page.tokens.push(r.postData()); return page.tokenStatus >= 500 ? json(page.tokenStatus, { msg: "upstream error", error_code: "unexpected_failure" }) : json(400, { error: "invalid_grant", error_description: "Invalid login credentials", error_code: "invalid_credentials" }); }
     if (u.pathname.startsWith("/rest/v1/")) {
       const table = u.pathname.split("/").pop(); const wantObj = /pgrst\.object/.test(r.headers()["accept"] || "");
-      const rows = table === "users" ? [{ id: "u-emp", company_id: "c1", name: "Pedro Ríos", email: "pedro.rios@tienda.pe", role: "empleado", active: true, permissions: { ver_inventario: true } }]
+      const rows = table === "users" ? [{ id: "u-emp", company_id: "c1", name: "Pedro Ríos", email: "pedro.rios@tienda.pe", role: "empleado", active: true, must_change_password: page.mustChange, permissions: { ver_inventario: true } }]
         : table === "companies" ? [{ id: "c1", name: "Tienda SAC", country: "PE", payment_gateway: "culqi", currency_code: "PEN", currency_symbol: "S/" }]
         : table === "subscriptions" ? [{ company_id: "c1", status: "active", plan: "monthly", paid_until: new Date(Date.now() + 20 * 864e5).toISOString() }] : [];
       return wantObj ? (rows[0] ? json(200, rows[0]) : json(406, {})) : json(200, rows);
@@ -70,9 +72,9 @@ const clearAndType = async (page, el, v) => { await el.focus(); await page.keybo
 const setVal = async (page, label, v) => { const el = await page.$(`input[aria-label="${label}"]`); await clearAndType(page, el, v); };
 const hasInventoryReqs = (page) => page.reqs.some((r) => /rest\/v1\/(products|subscriptions)/.test(r));
 
-console.log("\n══ E1 · Empleado con contraseña temporal (must_change_password=true) ══");
+console.log("\n══ E1 · Empleado con contraseña temporal (public.users.must_change_password=true) ══");
 {
-  const page = await newPage({ session: sessionJson(true) });
+  const page = await newPage({ session: sessionJson(undefined), mustChange: true });
   await page.goto(`${BASE}/`, { waitUntil: "networkidle2" }); await sleep(1500);
   check("aparece la pantalla de cambio obligatorio", (await gateTitle(page)) === "Crea tu contraseña personal", await gateTitle(page));
   check("la app de inventario NO se montó (0 consultas a products/subscriptions)", !hasInventoryReqs(page), JSON.stringify(page.reqs.filter((r) => /rest/.test(r))));
@@ -84,7 +86,7 @@ console.log("\n══ E1 · Empleado con contraseña temporal (must_change_passw
   await setVal(page, "Nueva contraseña", STRONG); await setVal(page, "Confirmar contraseña", STRONG + "x"); await sleep(200);
   check("confirmación distinta: aviso en pantalla", /no coinciden/.test(await text(page)));
   await setVal(page, "Confirmar contraseña", STRONG); await page.click("button[type=submit]"); await sleep(2500);
-  check("se envió UNA actualización con la contraseña y la marca apagada", page.puts.length === 1 && page.puts[0].password === STRONG && page.puts[0].data?.must_change_password === false, JSON.stringify(page.puts[0] && { ...page.puts[0], password: "***" }));
+  check("se envió UNA actualización con la contraseña (sin tocar user_metadata) y se pidió al servidor cerrar la marca", page.puts.length === 1 && page.puts[0].password === STRONG && page.puts[0].data === undefined && page.rpcs.length === 1, JSON.stringify(page.puts[0] && { ...page.puts[0], password: "***" }));
   check("tras guardar, la pantalla de cambio desaparece", (await gateTitle(page)) === null);
   check("…y ahora sí se monta la app (consultas a inventario)", hasInventoryReqs(page));
   check("0 violaciones de CSP en todo el flujo", page.viol.length === 0, JSON.stringify(page.viol));

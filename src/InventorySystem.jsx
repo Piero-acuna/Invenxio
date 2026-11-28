@@ -157,13 +157,16 @@ export default function InventoryApp() {
     }
   }
 
+  // M-07: fallos de carga en curso de las suscripciones de empresa/plan (se reintentan solas).
+  const [loadErrors, setLoadErrors] = useState({});
+
   // ── Datos de Facturación de la empresa (Razón Social, RUC, etc.) ──────────
   const [billing, setBilling] = useState(null);
   useEffect(() => {
     if (!companyId) return;
     const unsub = subscribeToCompany(companyId, (company) => {
       setBilling(company?.billing || null);
-    });
+    }, (err) => setLoadErrors(prev => (!!prev.company === !!err ? prev : { ...prev, company: !!err })));
     return unsub;
   }, [companyId]);
 
@@ -183,7 +186,8 @@ export default function InventoryApp() {
   const [subscription, setSubscription] = useState(undefined);
   useEffect(() => {
     if (!companyId) return;
-    return subscribeToSubscription(companyId, setSubscription);
+    return subscribeToSubscription(companyId, setSubscription,
+      (err) => setLoadErrors(prev => (!!prev.subscription === !!err ? prev : { ...prev, subscription: !!err })));
   }, [companyId]);
 
   const subLoading = !!companyId && subscription === undefined;
@@ -212,23 +216,27 @@ export default function InventoryApp() {
   // propia suscripción — antes "products" se descargaba y suscribía 4
   // veces por separado (acá, en Dashboard, en Inventario y en Movimientos)
   // para exactamente los mismos datos.
-  const [products, loadingProducts]   = useCollection(companyId, "products",  "name");
-  const [suppliers, loadingSuppliers] = useCollection(companyId, "suppliers", "name");
+  const [products, loadingProducts, errProducts]   = useCollection(companyId, "products",  "name");
+  const [suppliers, loadingSuppliers, errSuppliers] = useCollection(companyId, "suppliers", "name");
   // "supplierSales" compartido entre MovementsModule (Historial) y
   // SuppliersModule (Ventas a Proveedores) — misma tabla, mismo orden, sin
   // límite en ambos casos, así que una sola copia sirve para los dos.
-  const [supplierSales, loadingSupplierSales] = useCollection(companyId, "supplierSales", "createdAt");
+  const [supplierSales, loadingSupplierSales, errSupplierSales] = useCollection(companyId, "supplierSales", "createdAt");
   // Los 4 datos de Almacén (locations, stock, movements, warehouseProducts)
   // se cargan UNA sola vez acá y se comparten entre WarehouseModule,
   // SuppliersModule (necesita los 3 primeros) y MovementsModule (solo
   // necesita `movements`, para su Historial) — antes cada uno abría sus
   // propias suscripciones independientes a las mismas 4 tablas.
-  const { locations, stock, movements, warehouseProducts, loading: loadingWarehouse } = useWarehouseData(companyId);
+  const { locations, stock, movements, warehouseProducts, loading: loadingWarehouse, error: errWarehouse } = useWarehouseData(companyId);
   // Lotes de caducidad (Inventario + Almacén, ver 0023_product_expiry_
   // lots.sql) — una sola suscripción compartida entre InventoryModule
   // (badges de producto) y WarehouseModule→ProductosTab, igual que el
   // resto de datos de esta pantalla.
-  const [expiryLots] = useCollection(companyId, "productExpiryLots", "expiryDate");
+  const [expiryLots, , errExpiryLots] = useCollection(companyId, "productExpiryLots", "expiryDate");
+  // M-07: algún dato no pudo cargarse (red caída, servidor…). Las suscripciones reintentan solas; mientras
+  // tanto se avisa, en vez de dejar pantallas "cargando" sin explicación o listas vacías que parecen reales.
+  const loadFailed = !!(errProducts || errSuppliers || errSupplierSales || errWarehouse || errExpiryLots
+    || loadErrors.company || loadErrors.subscription);
   const lowStock     = products.filter(p => p.status !== "En Stock").length;
   // Productos (de cualquiera de los 2 catálogos) con al menos un lote ya
   // vencido o por vencer (≤30 días, ver EXPIRY_SOON_DAYS) — un solo conteo
@@ -381,6 +389,12 @@ export default function InventoryApp() {
           </div>
         </div>
       </header>
+
+      {loadFailed && (
+        <div role="alert" data-testid="load-error-banner" className="bg-red-50 border-b border-red-200 text-red-800 text-sm px-4 py-2 text-center">
+          No se pudieron cargar algunos datos (¿sin conexión?). Reintentando automáticamente… lo que ves puede estar incompleto.
+        </div>
+      )}
 
       {trialDaysLeft != null && !isBlocked && (
         <TrialBanner daysLeft={trialDaysLeft} isOwner={userProfile?.role === "owner"} />

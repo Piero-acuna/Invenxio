@@ -47,3 +47,17 @@ test("al cambiar la contraseña (marca apagada) se pasa a la app", () => {
   auth({ currentUser: user({ mustChangePassword: false }) }); rerender(<App />);
   assert.equal(has("inventory-app"), true); assert.equal(has("cp-title"), false);
 });
+
+test("M-06: fallo pasajero de perfil → pantalla con Reintentar y Cerrar sesión (la app no se monta); Reintentar llama a retryProfile", () => {
+  let retried = 0, out = 0;
+  auth({ currentUser: user(), profileError: "No pudimos cargar tu perfil. Revisa tu conexión: reintentamos automáticamente.", retryProfile: () => { retried++; }, logout: () => { out++; } });
+  render(<App />);
+  assert.equal(has("profile-error"), true); assert.equal(has("inventory-app"), false);
+  screen.getByText("Reintentar").click(); screen.getByText("Cerrar sesión").click();
+  assert.equal(retried, 1); assert.equal(out, 1);
+});
+
+test("M-06: sin profileError la app se monta como siempre", () => {
+  auth({ currentUser: user(), profileError: "" }); render(<App />);
+  assert.equal(has("inventory-app"), true); assert.equal(has("profile-error"), false);
+});

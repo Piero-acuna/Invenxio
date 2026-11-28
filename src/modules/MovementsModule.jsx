@@ -4,13 +4,14 @@
 // código de barras, emisión de comprobante PDF, e Historial general.
 // Extraído de InventorySystem.jsx al separar el monolito por módulos.
 // ─────────────────────────────────────────────────────────────────────────────
-import { useState, useMemo, useEffect, useCallback } from "react";
+import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import {
   Search, Plus, ShoppingCart, Package, AlertTriangle, CheckCircle,
   Minus, Trash2, Zap, Clock, BookOpen, Loader2, ScanBarcode,
 } from "lucide-react";
-import { recordSale, getNextInvoiceNumber } from "../services/firestoreService";
+import { recordSale, getSaleTransactions, getNextInvoiceNumber } from "../services/firestoreService";
 import { emitReceiptDocument } from "../utils/emitReceiptDocument";
+import { buildSaleReceipt, round2 } from "../utils/saleReceipt";
 import { logAndGetErrorMessage } from "../utils/errors";
 import { useCollection } from "../hooks/useCollection";
 import { StatusBadge, Spinner } from "../components/shared/StatusUI";
@@ -90,6 +91,13 @@ const MovementsModule = ({
   // ── SALE / POS ─────────────────────────────────────────────────────────────
   const [sSearch,      setSSearch]      = useState("");
   const [cart,         setCart]         = useState([]);
+  // Anti doble-venta: `saleLockRef` bloquea de forma SÍNCRONA (el estado
+  // `sSaving` tarda un render en reflejarse, así que un doble clic rápido
+  // llegaba dos veces a handleSale) y `saleRequestIdRef` es la clave de
+  // idempotencia que viaja al RPC: se reutiliza en los reintentos del mismo
+  // carrito (ej. falló la red tras guardar) y se descarta si el carrito cambia.
+  const saleLockRef      = useRef(false);
+  const saleRequestIdRef = useRef(null);
   const [sSaving,      setSSaving]      = useState(false);
   const [sSuccess,     setSSuccess]     = useState(false);
   const [clientName,   setClientName]   = useState("");
@@ -205,7 +213,9 @@ const MovementsModule = ({
   const sFiltered = sSearch ? products.filter(p =>
     (p.name?.toLowerCase().includes(sSearch.toLowerCase()) || p.barcode?.includes(sSearch) || p.sku?.toLowerCase().includes(sSearch.toLowerCase())) && p.stock > 0
   ) : [];
-  const cartTotal = cart.reduce((s, i) => s + i.price * i.qty, 0);
+  // Total mostrado (estimado con los precios del carrito): redondeado a 2 decimales. El comprobante NO usa
+  // este número sino lo que registró el servidor (M-08, ver handleSale).
+  const cartTotal = round2(cart.reduce((s, i) => s + i.price * i.qty, 0));
 
 
   // Agrega una PRESENTACIÓN de un producto al carrito (no el producto
@@ -264,8 +274,11 @@ const MovementsModule = ({
     setTimeout(() => setScanFeedback(""), 3500);
   }, [products, addToCart]);
 
+  useEffect(() => { saleRequestIdRef.current = null; }, [cart]);
+
   const handleSale = async () => {
     if (cart.length === 0) return;
+    if (saleLockRef.current || sSaving || sSuccess) return;
     // El input decimal de los ítems por Peso permite quedar momentáneamente
     // vacío mientras se escribe (para poder borrar el "0" y tecliar "0.35")
     // — se corrige recién al perder el foco (onBlur). Si el cajero le da a
@@ -275,11 +288,16 @@ const MovementsModule = ({
       setSaleError("Hay un producto con cantidad vacía o en 0 en el carrito. Corrígela antes de cobrar.");
       return;
     }
+    saleLockRef.current = true;
     setSSaving(true);
     setInvoiceMsg("");
     setSaleError("");
     try {
-      const saleIds = await recordSale(companyId, { cartItems: cart, userName, clientName, paymentMethod });
+      if (!saleRequestIdRef.current) saleRequestIdRef.current = crypto.randomUUID();
+      const saleIds = await recordSale(companyId, {
+        cartItems: cart, userName, clientName, paymentMethod,
+        requestId: saleRequestIdRef.current,
+      });
       setSSuccess(true);
 
       // ── Comprobante electrónico SUNAT (si el cajero lo pidió) — reemplaza al PDF interno ──
@@ -291,24 +309,29 @@ const MovementsModule = ({
         setInvoiceMsg("Venta guardada, pero no se generó comprobante: completa tus Datos de Facturación en el Panel.");
       } else {
         try {
+          // M-08: el comprobante se arma con lo que el servidor REGISTRÓ (precios vigentes, nombres y
+          // total reales), no con el carrito: si un precio cambió mientras la venta estaba en el
+          // carrito, el carrito diría otra cosa que lo cobrado. Si no se puede leer lo registrado, no
+          // se imprime un comprobante con datos dudosos: se avisa y se puede reimprimir desde el Historial.
+          if (!Array.isArray(saleIds) || saleIds.length === 0) throw new Error("La venta no devolvió sus transacciones.");
+          const recorded = await getSaleTransactions(companyId, saleIds);
+          if (recorded.length !== saleIds.length) throw new Error("No se pudieron leer todas las líneas registradas de la venta.");
+          const receipt = buildSaleReceipt(recorded);
           const invoiceNumber = await getNextInvoiceNumber(companyId);
           emitReceiptDocument({
             billing,
             docType: "VENTA",
             partyLabel: "Cliente",
             partyName: clientName.trim() || "Cliente varios",
-            items: cart.map(i => ({
-              name: i.presentationName && i.presentationName !== "Unidad" ? `${i.name} — ${i.presentationName}` : i.name,
-              description: i.description || "", qty: i.qty, unitPrice: i.price, total: i.price * i.qty,
-            })),
-            total: cartTotal,
+            items: receipt.items,
+            total: receipt.total,
             paymentMethod,
             currencySymbol,
             invoiceNumber,
           });
         } catch (invErr) {
           logError("Error generando comprobante:", invErr);
-          setInvoiceMsg("Venta guardada, pero hubo un error al generar el comprobante PDF.");
+          setInvoiceMsg("Venta guardada, pero no se pudo generar el comprobante PDF. Puedes reimprimirlo desde el Historial.");
         }
       }
 
@@ -319,8 +342,10 @@ const MovementsModule = ({
       // alcanza el stock o el producto ya no existe — se lo mostramos
       // directamente al cajero en vez de dejarlo solo en consola.
       setSaleError(logAndGetErrorMessage(err, "Error al registrar la venta:", "No se pudo registrar la venta. Intenta de nuevo."));
+    } finally {
+      saleLockRef.current = false;
+      setSSaving(false);
     }
-    setSSaving(false);
   };
 
   return (

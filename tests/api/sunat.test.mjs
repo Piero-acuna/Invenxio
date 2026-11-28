@@ -1,10 +1,15 @@
-import test from "node:test";
+import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createHandler } from "../../api/sunat.js";
 import { emitInvoice } from "../../api/_apisperu.js";
 import { buildInvoicePayload, resolveClient, limaIso } from "../../api/_sunatPayload.js";
 import { isRuc, isDni, lineAmounts, amountInWords } from "../../src/utils/sunatValidation.js";
+import { encryptSecret, decryptSecret, secretAad } from "../../api/_crypto.js";
 import { CID, OTHER, makeRes, makeReq } from "./helpers.mjs";
+
+let prevKey;
+before(() => { prevKey = process.env.EINVOICE_ENCRYPTION_KEY; process.env.EINVOICE_ENCRYPTION_KEY = "ab".repeat(32); });
+after(() => { if (prevKey === undefined) delete process.env.EINVOICE_ENCRYPTION_KEY; else process.env.EINVOICE_ENCRYPTION_KEY = prevKey; });
 
 const OWNER = CID;
 const T1 = "aaaaaaaa-0000-4000-8000-000000000001";
@@ -71,6 +76,16 @@ function makeDb(o = {}) {
       if (name === "next_einvoice_number") {
         const k = `${args.p_company}|${args.p_serie}`; counters[k] = (counters[k] || 0) + 1;
         return { data: counters[k], error: null };
+      }
+      if (name === "create_einvoice_document") {
+        // Como la función SQL: numera e inserta en una sola operación; si el insert choca, el contador NO avanza.
+        const f = args.p_fields, rows = db.electronic_documents;
+        if (o.failInsert) return { data: null, error: { code: o.failInsert, message: "falló el insert" } };
+        if (rows.find((r) => r.company_id === args.p_company && r.sale_key === f.sale_key)) return { data: null, error: { code: "23505", message: "duplicate" } };
+        const k = `${args.p_company}|${args.p_serie}`; counters[k] = (counters[k] || 0) + 1;
+        const r = { id: "dddddddd-0000-4000-8000-" + String(rows.length + 1).padStart(12, "0"), updated_at: new Date().toISOString(), company_id: args.p_company, serie: args.p_serie, correlativo: counters[k], ...f };
+        rows.push(r);
+        return { data: r, error: null };
       }
       if (name === "is_subscription_active") return { data: o.subActive ?? true, error: null };
       return { data: null, error: { message: "rpc desconocida" } };
@@ -218,7 +233,7 @@ test("error del proveedor: ok:false retryable; el reintento reutiliza el MISMO c
   assert.equal(s.db.electronic_documents[0].status, "error");
   const r2 = await s.call(emitBody());
   assert.equal(r2.body.ok, true); assert.equal(r2.body.document.number, "B001-00000001");
-  assert.equal(s.stats.rpc.filter(([n]) => n === "next_einvoice_number").length, 1, "un solo correlativo consumido");
+  assert.equal(s.stats.rpc.filter(([n]) => n === "create_einvoice_document").length, 1, "un solo correlativo consumido");
   assert.equal(s.db.electronic_documents.length, 1);
 });
 
@@ -287,8 +302,12 @@ test("configuración: solo Dueño; no devuelve el token; conserva el token si no
   assert.equal(JSON.stringify(save.body).includes(TOKEN), false);
   const get = await s.call({ action: "settings_get", companyId: CID });
   assert.equal(get.body.settings.hasToken, true); assert.equal("apiToken" in get.body.settings, false);
+  const stored = s.db.einvoice_settings[0].api_token;
+  assert.match(stored, /^v2:k1:/, "M-03: el token se guarda cifrado");
+  assert.equal(stored.includes(TOKEN), false);
+  assert.equal(decryptSecret(stored, secretAad(CID, "api_token")), TOKEN);
   const again = await s.call({ action: "settings_save", companyId: CID, enabled: true, ruc: RUC_OK, razonSocial: "NUEVA SAC" });
-  assert.equal(again.statusCode, 200); assert.equal(s.db.einvoice_settings[0].api_token, TOKEN, "token intacto");
+  assert.equal(again.statusCode, 200); assert.equal(s.db.einvoice_settings[0].api_token, stored, "token intacto");
   const EMP = "99999999-0000-4000-8000-000000000009";
   const emp = setup({ uid: EMP, users: [{ id: EMP, company_id: CID, role: "employee", active: true, permissions: { registrar_ventas: true } }] });
   assert.equal((await emp.call({ action: "settings_get", companyId: CID })).statusCode, 403);
@@ -336,4 +355,71 @@ test("api/_sunatValidation.js es copia exacta de src/utils/sunatValidation.js (a
   for (const f of ["sunat.js", "_sunatPayload.js", "_sunatPdf.js", "_ubl.js", "_ublDocs.js"]) {
     assert.doesNotMatch(readFileSync(new URL(`../../api/${f}`, import.meta.url), "utf8"), /from "\.\.\/src\//, `${f} importa de src/`);
   }
+});
+
+// ── M-03: token del proveedor cifrado ─────────────────────────────────────────
+test("M-03: con el token cifrado en la base, al emitir se usa el token en claro (y legado en texto plano también)", async () => {
+  const enc = encryptSecret(TOKEN, secretAad(CID, "api_token"));
+  const s = setup({ settings: { ...setup({}).db.einvoice_settings[0], api_token: enc } });
+  const res = await s.call(emitBody({}));
+  assert.equal(res.statusCode, 200);
+  assert.equal(s.calls.emit[0].token, TOKEN);
+  assert.equal(JSON.stringify(res.body).includes(TOKEN), false);
+});
+
+test("M-03: un token cifrado para OTRA empresa o campo no se descifra (AAD)", async () => {
+  const enc = encryptSecret(TOKEN, secretAad(OTHER, "api_token"));
+  const s = setup({ settings: { ...setup({}).db.einvoice_settings[0], api_token: enc } });
+  const res = await s.call(emitBody({}));
+  assert.notEqual(res.statusCode, 200);
+  assert.equal(s.calls.emit.length, 0, "no se llamó al proveedor");
+});
+
+test("M-03: guardar un token sin clave de cifrado en el servidor responde 503 y no guarda nada", async () => {
+  const s = setup({ settings: null });
+  process.env.EINVOICE_ENCRYPTION_KEY = "";
+  const r = await s.call({ action: "settings_save", companyId: CID, enabled: true, apiToken: TOKEN, ruc: RUC_OK, razonSocial: "X SAC" });
+  process.env.EINVOICE_ENCRYPTION_KEY = "ab".repeat(32);
+  assert.equal(r.statusCode, 503); assert.match(r.body.error, /EINVOICE_ENCRYPTION_KEY/);
+  assert.equal(s.db.einvoice_settings.length, 0);
+});
+
+// ── L-02: numeración atómica ───────────────────────────────────────────────
+test("L-02: la emisión numera e inserta con UNA sola llamada atómica (ya no next_einvoice_number + insert)", async () => {
+  const s = setup();
+  const res = await s.call(emitBody());
+  assert.equal(res.body.ok, true);
+  assert.deepEqual(s.stats.rpc.map(([n]) => n).filter((n) => /einvoice/.test(n)), ["create_einvoice_document"]);
+  const [, args] = s.stats.rpc.find(([n]) => n === "create_einvoice_document");
+  assert.equal(args.p_serie, "B001");
+  assert.deepEqual(args.p_fields.transaction_ids, [T1, T2].sort());
+  assert.equal(args.p_fields.status, "pending");
+});
+
+test("L-02: si el insert falla, no se gasta el correlativo ni queda un documento a medias", async () => {
+  const s = setup({ failInsert: "XX000" });
+  const res = await s.call(emitBody());
+  assert.equal(res.statusCode, 500);
+  assert.equal(s.db.electronic_documents.length, 0);
+});
+
+// ── L-03: el comprobante existente debe cubrir las MISMAS líneas ───────────
+test("L-03: mismo primer id pero otras líneas → 409, NO se devuelve el comprobante de otra selección", async () => {
+  const s = setup();
+  const first = await s.call(emitBody({ transactionIds: [T1, T2] }));
+  assert.equal(first.body.ok, true);
+  const ids = [T1, T2].sort();
+  // Otra selección que comparte la primera línea (la que usa como sale_key) pero no la segunda.
+  const other = ids[0] === T1 ? [T1] : [T2];
+  const res = await s.call(emitBody({ transactionIds: other }));
+  assert.equal(res.statusCode, 409);
+  assert.match(res.body.error, /otras líneas/);
+  assert.equal(s.db.electronic_documents.length, 1);
+});
+
+test("L-03: el reintento con las mismas líneas (en otro orden) sigue devolviendo el comprobante ya emitido", async () => {
+  const s = setup();
+  await s.call(emitBody({ transactionIds: [T1, T2] }));
+  const again = await s.call(emitBody({ transactionIds: [T2, T1] }));
+  assert.equal(again.body.ok, true); assert.equal(again.body.already, true);
 });

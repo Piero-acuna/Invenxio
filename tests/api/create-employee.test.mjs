@@ -4,19 +4,20 @@ import assert from "node:assert/strict";
 import { CID, makeRes, makeReq } from "./helpers.mjs";
 
 const OWNER = CID;
-let created, inserted, limiterCalls, createUserResult;
+let created, inserted, limiterCalls, createUserResult, rpcCalls, rpcResult, deleted, employeeCount;
 const admin = {
   from: (t) => {
     const q = { filters: {} };
-    q.select = () => q; q.eq = (k, v) => { q.filters[k] = v; return q; }; q.update = () => q;
+    q.select = (_c, opts) => { q.head = !!opts?.head; return q; }; q.eq = (k, v) => { q.filters[k] = v; return q; }; q.update = () => q;
     q.insert = async (row) => { inserted.push({ t, row }); return { error: null }; };
     q.maybeSingle = async () => (t === "users"
       ? { data: { role: "owner", company_id: OWNER, active: true }, error: null }
       : { data: { status: "trial", trial_ends_at: new Date(Date.now() + 864e5).toISOString() }, error: null });
-    q.then = (res) => res({ error: null });
+    q.then = (res) => res(q.head ? { count: employeeCount, error: null } : { error: null });
     return q;
   },
-  auth: { admin: { createUser: async (a) => { created.push(a); return createUserResult(a); }, deleteUser: async () => ({}) } },
+  rpc: async (name, args) => { rpcCalls.push([name, args]); return rpcResult(name); },
+  auth: { admin: { createUser: async (a) => { created.push(a); return createUserResult(a); }, deleteUser: async (id) => { deleted.push(id); return {}; } } },
 };
 mock.module(new URL("../../api/_supabaseAdmin.js", import.meta.url).href, { namedExports: { supabaseAdmin: () => admin, verifyBearerToken: async () => ({ id: OWNER }) } });
 mock.module(new URL("../../api/_rateLimit.js", import.meta.url).href, { namedExports: { rateLimited: async (req, res, o) => { limiterCalls.push(o); return false; } } });
@@ -24,7 +25,7 @@ const { default: handler } = await import("../../api/create-employee.js");
 
 const body = (o = {}) => ({ email: "pedro.rios@tienda.pe", password: "Tomate azul bajo la lluvia 77", name: "Pedro Ríos", companyId: OWNER, permissions: { ver_inventario: true }, ...o });
 async function call(b) { const res = makeRes(); await handler(makeReq(b), res); return res; }
-beforeEach(() => { created = []; inserted = []; limiterCalls = []; createUserResult = (a) => ({ data: { user: { id: "new-uid" } }, error: null }); });
+beforeEach(() => { created = []; inserted = []; limiterCalls = []; rpcCalls = []; deleted = []; employeeCount = 3; delete process.env.MAX_EMPLOYEES_PER_COMPANY; rpcResult = () => ({ data: null, error: null }); createUserResult = (a) => ({ data: { user: { id: "new-uid" } }, error: null }); });
 
 test("contraseña de 6 caracteres (lo que antes pasaba) → 400 y NO se crea la cuenta", async () => {
   const res = await call(body({ password: "123456" }));
@@ -44,13 +45,21 @@ test("contraseña que no es string → 400", async () => {
   assert.equal(created.length, 0);
 });
 
-test("contraseña válida: se crea el usuario con must_change_password=true (cambio forzado en el primer ingreso)", async () => {
+test("L-01: contraseña válida: la marca de cambio forzado se enciende EN EL SERVIDOR (no en user_metadata)", async () => {
   const res = await call(body());
   assert.equal(res.statusCode, 200); assert.equal(res.body.ok, true);
   assert.equal(created.length, 1);
   assert.equal(created[0].password, "Tomate azul bajo la lluvia 77");
-  assert.deepEqual(created[0].user_metadata, { name: "Pedro Ríos", must_change_password: true });
+  assert.deepEqual(created[0].user_metadata, { name: "Pedro Ríos" }, "ya no se guarda la marca en user_metadata (editable por el usuario)");
   assert.equal(created[0].email_confirm, true);
+  assert.deepEqual(rpcCalls, [["require_password_change", { p_uid: "new-uid" }]]);
+});
+
+test("L-01: si no se puede encender la marca, se deshace la cuenta (no queda un empleado sin cambio forzado)", async () => {
+  rpcResult = () => ({ data: null, error: { message: "boom" } });
+  const res = await call(body());
+  assert.equal(res.statusCode, 500);
+  assert.deepEqual(deleted, ["new-uid"]);
 });
 
 test("rate limit: por IP y por usuario verificado, ambos failOpen:false", async () => {
@@ -76,4 +85,26 @@ test("error desconocido de Auth → mensaje GENÉRICO (antes se devolvía error.
   const res = await call(body());
   assert.equal(res.statusCode, 400); assert.equal(res.body.error, "No se pudo crear la cuenta.");
   assert.ok(!JSON.stringify(res.body).includes("SECRETO"));
+});
+
+// ── L-05: tope de empleados ───────────────────────────────────────────────────
+test("L-05: con 50 empleados activos (tope por defecto) se rechaza con 409 y NO se crea la cuenta", async () => {
+  employeeCount = 50;
+  const res = await call(body());
+  assert.equal(res.statusCode, 409); assert.match(res.body.error, /máximo de 50 empleados/);
+  assert.equal(created.length, 0);
+});
+
+test("L-05: con 49 sí se puede crear el empleado número 50", async () => {
+  employeeCount = 49;
+  assert.equal((await call(body())).statusCode, 200);
+});
+
+test("L-05: MAX_EMPLOYEES_PER_COMPANY cambia el tope (y nunca pasa de 200)", async () => {
+  process.env.MAX_EMPLOYEES_PER_COMPANY = "5"; employeeCount = 5;
+  assert.equal((await call(body())).statusCode, 409);
+  process.env.MAX_EMPLOYEES_PER_COMPANY = "100000"; employeeCount = 200;
+  const res = await call(body());
+  assert.equal(res.statusCode, 409); assert.match(res.body.error, /máximo de 200/);
+  delete process.env.MAX_EMPLOYEES_PER_COMPANY;
 });

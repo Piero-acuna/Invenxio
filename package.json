@@ -7,7 +7,14 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:api": "node --test --experimental-test-module-mocks \"tests/api/*.test.mjs\"",
+    "test:sql": "node --test \"tests/sql/*.itest.mjs\"",
+    "test:ui": "node tests/frontend/run.mjs",
+    "test": "npm run test:api && npm run test:sql && npm run test:ui",
+    "ci": "npm run lint && npm test && npm run build",
+    "pack:src": "git archive --format=zip --output=invenxio-src.zip HEAD",
+    "vendor:xlsx": "node scripts/vendor-xlsx.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.112.3",
@@ -27,15 +34,20 @@
     "xml-crypto": "^6.4.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.0",
     "@eslint/js": "^9.39.1",
+    "@testing-library/dom": "^10.4.1",
+    "@testing-library/react": "^16.3.2",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.1.1",
     "autoprefixer": "^10.4.27",
+    "esbuild": "^0.28.2",
     "eslint": "^9.39.1",
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-refresh": "^0.4.24",
     "globals": "^16.5.0",
+    "jsdom": "^31.0.1",
     "postcss": "^8.5.8",
     "tailwindcss": "^3.4.19",
     "vite": "^8.1.4"

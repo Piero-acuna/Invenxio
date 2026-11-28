@@ -54,13 +54,13 @@ test("cifrado AES-GCM: ida y vuelta, IV distinto cada vez, manipulación detecta
   assert.notEqual(a, b); assert.equal(a.includes("clave-sol"), false);
   assert.equal(decryptSecret(a), "clave-sol");
   assert.equal(decryptSecret(encryptSecret("")), "");
-  const parts = a.split(":"); parts[3] = Buffer.from("x" + Buffer.from(parts[3], "base64").toString("latin1")).toString("base64");
+  const parts = a.split(":"); parts[4] = Buffer.from("x" + Buffer.from(parts[4], "base64").toString("latin1")).toString("base64");
   assert.throws(() => decryptSecret(parts.join(":")));
   assert.throws(() => decryptSecret("basura"));
   process.env.EINVOICE_ENCRYPTION_KEY = "corta";
   assert.equal(encryptionConfigured(), false); assert.throws(() => encryptSecret("x"), /EINVOICE_ENCRYPTION_KEY/);
   process.env.EINVOICE_ENCRYPTION_KEY = KEY;
-  assert.throws(() => decryptSecret(a.replace(/^v1/, "v9")));
+  assert.throws(() => decryptSecret(a.replace(/^v2/, "v9")));
 });
 
 // ── Certificado y firma ────────────────────────────────────────────────────
@@ -211,7 +211,10 @@ function mkApi(o = {}) {
       return { data: this.one ? (m[0] ?? null) : m, error: null };
     }
   }
-  const admin = { from: (t) => new Q(t), async rpc(n) { return n === "next_einvoice_number" ? { data: 7, error: null } : { data: true, error: null }; } };
+  const admin = { from: (t) => new Q(t), async rpc(n, a) {
+    if (n === "create_einvoice_document") { const r = { id: "dddddddd-0000-4000-8000-000000000001", updated_at: new Date().toISOString(), company_id: a.p_company, serie: a.p_serie, correlativo: 7, ...a.p_fields }; db.electronic_documents.push(r); return { data: r, error: null }; }
+    return n === "next_einvoice_number" ? { data: 7, error: null } : { data: true, error: null };
+  } };
   const handler = createHandler({ getAdmin: () => admin, verify: async () => ({ id: CID }), limit: async () => false, now: () => NOW, log: { info() {}, warn() {}, error() {} }, ...(o.deps || {}) });
   return { db, call: async (body) => { const res = makeRes(); await handler(makeReq(body, "POST"), res); return res; } };
 }
@@ -222,10 +225,10 @@ test("configurar emisor propio: cifra clave SOL y certificado, valida el .pfx y 
   assert.equal(r.statusCode, 200); assert.equal(r.body.settings.provider, "sunat"); assert.equal(r.body.settings.hasCertificate, true);
   assert.equal(r.body.settings.solUser, "MODDATOS"); assert.equal(r.body.settings.certSubject, "MI EMPRESA SAC");
   const row = a.db.einvoice_settings[0];
-  for (const f of ["sol_pass_enc", "cert_pfx_enc", "cert_pass_enc"]) assert.match(row[f], /^v1:/);
+  for (const f of ["sol_pass_enc", "cert_pfx_enc", "cert_pass_enc"]) assert.match(row[f], /^v2:k1:/);
   assert.equal(JSON.stringify(row).includes("clavesol"), false);
   const out = JSON.stringify((await a.call({ action: "settings_get", companyId: CID })).body);
-  assert.equal(out.includes("clavesol"), false); assert.equal(/v1:/.test(out), false); assert.equal(out.includes(SAVE().certificate), false);
+  assert.equal(out.includes("clavesol"), false); assert.equal(/v[12]:/.test(out), false); assert.equal(out.includes(SAVE().certificate), false);
 });
 
 test("configurar emisor propio: errores claros (contraseña del .pfx, vencido, sin clave de cifrado, faltantes)", async () => {

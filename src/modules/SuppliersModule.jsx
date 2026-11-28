@@ -8,7 +8,7 @@
 // las 4 vistas (lista, venta, compra, detalle, formulario) son componentes
 // de presentación bajo src/components/suppliers/ que solo reciben props.
 // ─────────────────────────────────────────────────────────────────────────────
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { Plus } from "lucide-react";
 import {
   addSupplier, updateSupplier, deleteSupplier,
@@ -136,6 +136,8 @@ const SuppliersModule = ({
   const [pForm,    setPForm]    = useState({ supplier: "", buyMode: "empaque", product: null, productSearch: "", locationId: "", packCount: "", unitCost: "", note: "" });
   const [pSaving,  setPSaving]  = useState(false);
   const [pSuccess, setPSuccess] = useState(false);
+  // Guard SÍNCRONO anti doble-clic (el estado pSaving tarda un render en verse).
+  const purchaseLockRef = useRef(false);
   const [pError,   setPError]   = useState("");
   const [pMsg,     setPMsg]     = useState("");
   const [costAlert, setCostAlert] = useState(null); // { info, resolve } — alerta de variación de costo
@@ -164,6 +166,8 @@ const SuppliersModule = ({
     setPError(""); setPMsg("");
     if (!pForm.supplier || !pForm.product || !pForm.packCount || !pForm.unitCost) return;
     if (pForm.buyMode !== "unidad" && !pForm.locationId) return;
+    if (purchaseLockRef.current || pSaving || pSuccess) return;
+    purchaseLockRef.current = true;
     setPSaving(true);
     try {
       const sup  = suppliers.find(s => s.name === pForm.supplier);
@@ -189,7 +193,7 @@ const SuppliersModule = ({
           productName: pForm.product.name, unitLabel, baseline, newCost: cost, price, analysis,
           canEditPrice: isStore ? canEditProductPrice : canEditWarehousePrice,
         });
-        if (!decision) { setPSaving(false); return; } // canceló: no se registra nada
+        if (!decision) return; // canceló: no se registra nada (el finally libera el candado)
         newPrice = decision.newPrice;
       }
       const costMsg = analysis.changed
@@ -236,8 +240,10 @@ const SuppliersModule = ({
       setTimeout(() => { setPSuccess(false); setPMsg(""); setPForm({ supplier: "", buyMode: "empaque", product: null, productSearch: "", locationId: "", packCount: "", unitCost: "", note: "" }); }, 5000);
     } catch (err) {
       setPError(logAndGetErrorMessage(err, "Error al registrar compra a proveedor:", "Error al registrar la compra."));
+    } finally {
+      purchaseLockRef.current = false;
+      setPSaving(false);
     }
-    setPSaving(false);
   };
 
   const handleSaveSupplier = async () => {

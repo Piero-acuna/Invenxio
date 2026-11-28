@@ -16,17 +16,21 @@ export function useWarehouseData(companyId) {
   const [movements,         setMovements]         = useState([]);
   const [warehouseProducts, setWarehouseProducts] = useState([]);
   const [loading,           setLoading]           = useState(true);
+  const [errors,            setErrors]            = useState({});   // M-07: fallos de carga en curso (se reintentan solos)
 
   useEffect(() => {
     if (!companyId) return;
-    let done = 0;
-    const check = () => { if (++done >= 4) setLoading(false); };
-    const u1 = subscribeToLocations(companyId, d => { setLocations(d); check(); });
-    const u2 = subscribeToWarehouseStock(companyId, d => { setStock(d); check(); });
-    const u3 = subscribeToWarehouseMovements(companyId, d => { setMovements(d); check(); });
-    const u4 = subscribeToWarehouseProducts(companyId, d => { setWarehouseProducts(d); check(); });
+    // Cada colección cuenta UNA sola vez para el "loading" aunque falle y se reintente varias veces.
+    const loaded = new Set();
+    const check = (k) => { loaded.add(k); if (loaded.size >= 4) setLoading(false); };
+    const fail = (k) => (err) => setErrors(prev => (!!prev[k] === !!err ? prev : { ...prev, [k]: !!err }));
+    const u1 = subscribeToLocations(companyId, d => { setLocations(d); check("l"); }, fail("l"));
+    const u2 = subscribeToWarehouseStock(companyId, d => { setStock(d); check("s"); }, fail("s"));
+    const u3 = subscribeToWarehouseMovements(companyId, d => { setMovements(d); check("m"); }, 500, fail("m"));
+    const u4 = subscribeToWarehouseProducts(companyId, d => { setWarehouseProducts(d); check("p"); }, fail("p"));
     return () => { u1(); u2(); u3(); u4(); };
   }, [companyId]);
 
-  return { locations, stock, movements, warehouseProducts, loading };
+  const error = Object.values(errors).some(Boolean);
+  return { locations, stock, movements, warehouseProducts, loading, error };
 }

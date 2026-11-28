@@ -9,6 +9,30 @@
 // arrancar — así no entra en el bundle inicial.
 // ─────────────────────────────────────────────────────────────────────────────
 
+// L-05: topes explícitos. Un Excel enorme (o malicioso: hojas de millones de celdas, "zip bombs") bloquea la pestaña y
+// luego dispara miles de inserciones. 5 MB y 5 000 filas sobran para un catálogo de tienda; para más, importar por tandas.
+export const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
+export const MAX_IMPORT_ROWS = 5000;
+
+/** Error con un mensaje pensado para mostrarse tal cual al usuario. */
+export class ImportLimitError extends Error {
+  constructor(message) { super(message); this.name = "ImportLimitError"; this.userFacing = true; }
+}
+
+/** Rechaza archivos por encima del tope de tamaño (antes de leerlos). */
+export function assertImportSize(bytes) {
+  if (Number(bytes) > MAX_IMPORT_BYTES) {
+    throw new ImportLimitError(`El archivo pesa ${(bytes / 1048576).toFixed(1)} MB y el máximo es ${MAX_IMPORT_BYTES / 1048576} MB. Divídelo en varios archivos.`);
+  }
+}
+
+/** Rechaza hojas con más filas que el tope. */
+export function assertImportRows(rows) {
+  if (rows > MAX_IMPORT_ROWS) {
+    throw new ImportLimitError(`La hoja tiene ${rows.toLocaleString("es-PE")} filas y el máximo es ${MAX_IMPORT_ROWS.toLocaleString("es-PE")} por importación. Divídela en varios archivos.`);
+  }
+}
+
 /**
  * Lee un archivo .xlsx/.xls y devuelve las filas de su PRIMERA hoja como un
  * array de objetos, usando la fila 1 como encabezados.
@@ -17,13 +41,20 @@
  * @returns {Promise<Array<Object>>}
  */
 export async function readExcelRows(file) {
+  assertImportSize(file?.size);
   const XLSX = await import("xlsx");
   const buf = await file.arrayBuffer();
-  const wb = XLSX.read(buf, { type: "array", cellDates: true });
+  assertImportSize(buf.byteLength);
+  // sheetRows: SheetJS deja de leer tras esa fila, así que una hoja gigante no se materializa entera en memoria.
+  const wb = XLSX.read(buf, { type: "array", cellDates: true, sheetRows: MAX_IMPORT_ROWS + 2 });
   const firstSheetName = wb.SheetNames[0];
   if (!firstSheetName) return [];
   const ws = wb.Sheets[firstSheetName];
-  return XLSX.utils.sheet_to_json(ws, { defval: "" });
+  // Se cuentan las filas CON datos (las vacías con formato no cuentan: Excel suele formatear hasta la fila 1 048 576).
+  // Como la lectura se cortó en MAX+2 filas, una hoja con más de MAX filas de datos siempre supera el tope aquí.
+  const rows = XLSX.utils.sheet_to_json(ws, { defval: "" });
+  assertImportRows(rows.length);
+  return rows;
 }
 
 /**

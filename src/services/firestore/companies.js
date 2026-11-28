@@ -56,8 +56,8 @@ export async function getCompanyProfile(companyId) {
   return data ? rowToCamel(data) : null;
 }
 
-export function subscribeToCompany(companyId, onData) {
-  return subscribeToRow("companies", "id", companyId, onData);
+export function subscribeToCompany(companyId, onData, onError) {
+  return subscribeToRow("companies", "id", companyId, onData, onError);
 }
 
 export async function updateCompanyBilling(companyId, billing) {
@@ -65,8 +65,8 @@ export async function updateCompanyBilling(companyId, billing) {
   assertNoError(error, "updateCompanyBilling");
 }
 
-export function subscribeToSubscription(companyId, onData) {
-  return subscribeToRow("subscriptions", "company_id", companyId, onData);
+export function subscribeToSubscription(companyId, onData, onError) {
+  return subscribeToRow("subscriptions", "company_id", companyId, onData, onError);
 }
 
 export async function getSubscription(companyId) {

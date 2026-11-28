@@ -10,8 +10,8 @@
 import { supabase, paramsToSnake, assertNoError, subscribeToCollection } from "./shared";
 import { getLocalDateTimeParams } from "../../utils/localDateTime";
 
-export function subscribeToLocations(companyId, onData) {
-  return subscribeToCollection(companyId, "warehouse_locations", onData, "name");
+export function subscribeToLocations(companyId, onData, onError) {
+  return subscribeToCollection(companyId, "warehouse_locations", onData, "name", null, onError);
 }
 
 export async function addLocation(companyId, data) {
@@ -35,8 +35,8 @@ export async function deleteLocation(companyId, locationId) {
   assertNoError(error, "deleteLocation");
 }
 
-export function subscribeToWarehouseStock(companyId, onData) {
-  return subscribeToCollection(companyId, "warehouse_stock", onData, "updatedAt");
+export function subscribeToWarehouseStock(companyId, onData, onError) {
+  return subscribeToCollection(companyId, "warehouse_stock", onData, "updatedAt", null, onError);
 }
 
 /** Ajuste directo de stock de almacén — RPC atómica con row-lock. */
@@ -54,16 +54,16 @@ export async function adjustWarehouseStock(companyId, { productId, productName, 
   return data; // nuevo qty
 }
 
-export function subscribeToWarehouseMovements(companyId, onData, limit = 500) {
+export function subscribeToWarehouseMovements(companyId, onData, limit = 500, onError = null) {
   // limit=500: es un historial que solo crece — HistorialTab.jsx únicamente
   // filtra/muestra una lista, no calcula ningún total histórico completo,
   // así que traer solo los 500 movimientos más recientes no cambia nada que
   // se vea, y evita descargar años de movimientos en cada carga.
-  return subscribeToCollection(companyId, "warehouse_movements", onData, "createdAt", limit);
+  return subscribeToCollection(companyId, "warehouse_movements", onData, "createdAt", limit, onError);
 }
 
-export function subscribeToWarehouseProducts(companyId, onData) {
-  return subscribeToCollection(companyId, "warehouse_products", onData, "name");
+export function subscribeToWarehouseProducts(companyId, onData, onError) {
+  return subscribeToCollection(companyId, "warehouse_products", onData, "name", null, onError);
 }
 
 export async function addWarehouseProduct(companyId, data) {

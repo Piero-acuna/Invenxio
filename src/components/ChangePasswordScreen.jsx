@@ -3,7 +3,7 @@
 //
 // Pantalla bloqueante para fijar una contraseña propia. Se muestra cuando:
 //   • un empleado entra por primera vez con la contraseña TEMPORAL que le asignó
-//     el Dueño (user_metadata.must_change_password, ver api/create-employee.js), o
+//     el Dueño (public.users.must_change_password, ver api/create-employee.js y la migración 0055), o
 //   • la sesión viene del enlace "¿Olvidaste tu contraseña?" (evento
 //     PASSWORD_RECOVERY). Antes la app no tenía ninguna pantalla para esto, así
 //     que la recuperación de cuenta no recuperaba nada.

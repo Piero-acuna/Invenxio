@@ -10,6 +10,9 @@ import { subscribeToCollection } from "../services/firestoreService";
 export function useCollection(companyId, colName, orderField = "createdAt", limit = null) {
   const [items,   setItems]   = useState([]);
   const [loading, setLoading] = useState(true);
+  // `error` (M-07): hay un fallo de carga en curso; la suscripción reintenta sola. `loading` NO pasa a
+  // false por un error: mostrar una lista vacía como si fuera real sería peor que seguir "cargando".
+  const [error,   setError]   = useState(null);
   useEffect(() => {
     if (!companyId) return;
     // Reinicia "loading" cada vez que cambia la suscripción (ej: al
@@ -19,11 +22,12 @@ export function useCollection(companyId, colName, orderField = "createdAt", limi
     // estado derivado de props, así que no aplica moverlo al render.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoading(true);
+    setError(null);
     const unsub = subscribeToCollection(companyId, colName, data => {
       setItems(data);
       setLoading(false);
-    }, orderField, limit);
+    }, orderField, limit, setError);
     return unsub;
   }, [companyId, colName, orderField, limit]);
-  return [items, loading];
+  return [items, loading, error];
 }

@@ -1,11 +1,12 @@
 // /libro-de-reclamaciones — Libro de Reclamaciones virtual (INDECOPI)
 // Formulario propio (no externo) → POST /api/libro-reclamaciones → hoja con N.° correlativo.
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import { Loader2, CheckCircle2, AlertCircle, Printer } from "lucide-react";
 import LegalLayout, { H2, P, ProviderData } from "./LegalLayout";
 import { LEGAL } from "../../config/legal";
 import LegalLink from "./LegalLink";
 import { useLegalModal } from "./legalModalContext";
+import Turnstile from "./Turnstile";
 
 const INPUT = "w-full px-3 py-2.5 bg-slate-800 border border-slate-700 focus:border-amber-500 rounded-lg text-sm text-slate-200 placeholder-slate-600 focus:outline-none";
 const LABEL = "block text-xs font-medium text-slate-400 uppercase tracking-wider mb-1.5";
@@ -30,6 +31,9 @@ export default function ComplaintsBookPage() {
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
   const [snapshot, setSnapshot] = useState(null);
+  const [captcha, setCaptcha] = useState("");       // token de Turnstile (vacío si no está activado)
+  const [captchaReset, setCaptchaReset] = useState(0);
+  const onCaptcha = useCallback((t) => setCaptcha(t), []);
 
   const set = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }));
 
@@ -39,7 +43,7 @@ export default function ComplaintsBookPage() {
     setError(""); setStatus("sending");
     try {
       const res = await fetch("/api/libro-reclamaciones", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(f),
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...f, turnstileToken: captcha || undefined }),
       });
       let data = {};
       try { data = await res.json(); } catch { /* respuesta sin JSON */ }
@@ -49,6 +53,7 @@ export default function ComplaintsBookPage() {
     } catch (err) {
       setError(err.message || "No se pudo registrar la hoja. Inténtalo de nuevo.");
       setStatus("idle");
+      setCaptcha(""); setCaptchaReset((n) => n + 1);   // el token de Turnstile es de un solo uso
     }
   }
 
@@ -182,6 +187,8 @@ export default function ComplaintsBookPage() {
           <input type="checkbox" checked={f.acceptsTerms} onChange={set("acceptsTerms")} required className="accent-amber-500 mt-1" />
           <span>Declaro que la información consignada es veraz y acepto que se trate mis datos para atender esta hoja, conforme a la <LegalLink href="/privacidad" className="text-amber-400 underline">Política de Privacidad</LegalLink>.</span>
         </label>
+
+        <Turnstile onToken={onCaptcha} resetKey={captchaReset} />
 
         {error && <div className="flex items-start gap-2 text-sm text-red-400"><AlertCircle size={15} className="flex-shrink-0 mt-0.5" />{error}</div>}
 

@@ -5,14 +5,17 @@ import assert from "node:assert/strict";
 import { render, screen, cleanup, waitFor, act } from "@testing-library/react";
 import { AuthProvider, useAuth } from "../../src/contexts/AuthContext.jsx";
 import { reportClientError, __resetTelemetry } from "../../src/utils/telemetry.js";
+import { isAuthRejection } from "../../src/utils/authErrors.js";
 
 const STRONG = "Tomate azul bajo la lluvia 77";
 const sessionFor = (meta = {}) => ({ access_token: "t", user: { id: "u1", email: "ana.torres@tienda.pe", user_metadata: { name: "Ana Torres", ...meta }, identities: [{ provider: "email" }] } });
 
-function setup({ session = null, updateUser, signUp } = {}) {
+function setup({ session = null, updateUser, signUp, mustChange = false, completeChange } = {}) {
   const fake = {
-    calls: { updateUser: [], signOut: 0, signUp: [] },
+    calls: { updateUser: [], signOut: 0, signUp: [], rpc: [] },
     emit: null,
+    // supabase.rpc: complete_password_change (L-01) lo apaga el servidor; el resto (latido de actividad) responde vacío.
+    rpc: async (name) => { fake.calls.rpc.push(name); return name === "complete_password_change" && completeChange ? completeChange() : { data: true, error: null }; },
     auth: {
       getSession: async () => ({ data: { session } }),
       onAuthStateChange: (cb) => { fake.emit = cb; return { data: { subscription: { unsubscribe() {} } } }; },
@@ -23,7 +26,7 @@ function setup({ session = null, updateUser, signUp } = {}) {
   };
   globalThis.__fakeSupabase = fake;
   globalThis.__svc = {
-    getUserProfile: async () => ({ id: "u1", name: "Ana Torres", companyId: "c1", role: "empleado", active: true }),
+    getUserProfile: async () => ({ id: "u1", name: "Ana Torres", companyId: "c1", role: "empleado", active: true, mustChangePassword: mustChange }),
     getCompanyProfile: async () => ({ name: "Tienda", country: "PE", paymentGateway: "culqi", currencyCode: "PEN", currencySymbol: "S/" }),
     createCompany: async () => {},
   };
@@ -46,9 +49,17 @@ const rejectsWith = async (fn, re) => {
 beforeEach(() => { sessionStorage.clear(); });
 afterEach(cleanup);
 
-test("normalizeUser: user_metadata.must_change_password=true → mustChangePassword", async () => {
-  setup({ session: sessionFor({ must_change_password: true }) }); await mount();
+test("L-01: la marca viene del servidor (public.users.must_change_password) → mustChangePassword", async () => {
+  setup({ session: sessionFor(), mustChange: true }); await mount();
   assert.equal(probe(), "true|false|ready");
+});
+
+test("L-01: editar user_metadata.must_change_password en el navegador NO enciende ni apaga nada", async () => {
+  setup({ session: sessionFor({ must_change_password: true }), mustChange: false }); await mount();
+  assert.equal(probe(), "false|false|ready", "metadata=true pero el servidor no lo exige");
+  cleanup();
+  setup({ session: sessionFor({ must_change_password: false }), mustChange: true }); await mount();
+  assert.equal(probe(), "true|false|ready", "metadata=false pero el servidor sí lo exige");
 });
 
 test("sin la marca, un usuario normal NO es forzado a cambiar", async () => {
@@ -56,16 +67,37 @@ test("sin la marca, un usuario normal NO es forzado a cambiar", async () => {
   assert.equal(probe(), "false|false|ready");
 });
 
-test("changePassword OK: updateUser recibe la contraseña Y apaga la marca en la MISMA llamada", async () => {
-  const fake = setup({ session: sessionFor({ must_change_password: true }) }); await mount();
+test("changePassword OK: cambia la contraseña y pide al SERVIDOR apagar la marca (sin tocar user_metadata)", async () => {
+  const fake = setup({ session: sessionFor(), mustChange: true }); await mount();
   await act(async () => { await globalThis.__ctx.changePassword(STRONG); });
   assert.equal(fake.calls.updateUser.length, 1);
-  assert.deepEqual(fake.calls.updateUser[0], { password: STRONG, data: { must_change_password: false } });
+  assert.deepEqual(fake.calls.updateUser[0], { password: STRONG });
+  assert.equal(fake.calls.rpc.filter((n) => n === "complete_password_change").length, 1);
+  assert.equal(probe(), "false|false|ready");
+});
+
+test("si el servidor rechaza cerrar la marca (la contraseña no cambió), sigue obligado a cambiarla", async () => {
+  const fake = setup({ session: sessionFor(), mustChange: true, completeChange: async () => ({ data: null, error: { message: "Todavía no cambiaste la contraseña temporal." } }) }); await mount();
+  await rejectsWith(() => globalThis.__ctx.changePassword(STRONG), /no pudimos confirmarlo/);
+  assert.equal(probe(), "true|false|ready");
+  assert.equal(fake.calls.rpc.filter((n) => n === "complete_password_change").length, 1);
+});
+
+test("recuperación de contraseña (sin marca del servidor): no se llama a complete_password_change", async () => {
+  const fake = setup({ session: sessionFor() }); await mount();
+  await act(async () => { await globalThis.__ctx.changePassword(STRONG); });
+  assert.equal(fake.calls.rpc.includes("complete_password_change"), false);
+});
+
+test("same_password con la marca encendida: si el servidor confirma que la contraseña ya cambió (intento anterior), se cierra", async () => {
+  const fake = setup({ session: sessionFor(), mustChange: true, updateUser: async () => ({ error: { code: "same_password", message: "New password should be different from the old password." } }) }); await mount();
+  await act(async () => { await globalThis.__ctx.changePassword(STRONG); });
+  assert.equal(fake.calls.rpc.filter((n) => n === "complete_password_change").length, 1);
   assert.equal(probe(), "false|false|ready");
 });
 
 test("contraseña débil: se rechaza ANTES de llamar a Supabase y se informa", async () => {
-  const fake = setup({ session: sessionFor({ must_change_password: true }) }); await mount();
+  const fake = setup({ session: sessionFor(), mustChange: true }); await mount();
   await rejectsWith(() => globalThis.__ctx.changePassword("123456"), /Mínimo 10/);
   await rejectsWith(() => globalThis.__ctx.changePassword("Password123!"), /común/);
   await rejectsWith(() => globalThis.__ctx.changePassword("mi-torres-2024!"), /nombre|correo/);
@@ -75,7 +107,7 @@ test("contraseña débil: se rechaza ANTES de llamar a Supabase y se informa", a
 });
 
 test("Supabase responde same_password → mensaje en español y sigue obligado", async () => {
-  setup({ session: sessionFor({ must_change_password: true }), updateUser: async () => ({ error: { code: "same_password", message: "New password should be different from the old password." } }) }); await mount();
+  setup({ session: sessionFor(), mustChange: true, completeChange: async () => ({ data: null, error: { message: "Todavía no cambiaste la contraseña temporal." } }), updateUser: async () => ({ error: { code: "same_password", message: "New password should be different from the old password." } }) }); await mount();
   await rejectsWith(() => globalThis.__ctx.changePassword(STRONG), /distinta de la actual/);
   assert.equal(probe(), "true|false|ready");
 });
@@ -130,4 +162,87 @@ test("telemetría: AuthContext pasa el token de sesión (y lo retira al cerrar s
   await act(async () => { await fake.emit("SIGNED_OUT", null); });
   reportClientError(new Error("sin sesión"), {}, deps);
   assert.equal(sent[1].Authorization, undefined);
+});
+
+// ── M-06 ─────────────────────────────────────────────────────────────────────
+const PROFILE = { id: "u1", name: "Ana Torres", companyId: "c1", role: "empleado", active: true };
+const tick = () => new Promise((r) => setTimeout(r, 20));
+
+test("M-06: un fallo de RED al cargar el perfil NO cierra la sesión: se conserva, se avisa y 'Reintentar' funciona", async () => {
+  const fake = setup({ session: sessionFor() });
+  globalThis.__svc.getUserProfile = async () => { throw new TypeError("Failed to fetch"); };
+  await mount();
+  assert.equal(fake.calls.signOut, 0, "no se debe cerrar la sesión por un error de red");
+  assert.equal(probe().startsWith("false|"), true, "el usuario sigue en sesión");
+  assert.match(globalThis.__ctx.profileError, /No pudimos cargar tu perfil/);
+  assert.equal(globalThis.__ctx.authError, "");
+  // vuelve la red
+  globalThis.__svc.getUserProfile = async () => PROFILE;
+  await act(async () => { await globalThis.__ctx.retryProfile(); });
+  await waitFor(() => assert.equal(globalThis.__ctx.profileError, ""));
+  assert.equal(globalThis.__ctx.userProfile.companyId, "c1");
+  assert.equal(fake.calls.signOut, 0);
+});
+
+test("M-06: si el servidor RECHAZA a la sesión (401 / RLS 42501 / JWT vencido) sí se cierra, con mensaje para el usuario", async () => {
+  for (const err of [Object.assign(new Error("x"), { status: 401 }), Object.assign(new Error("denied"), { code: "42501" }), new Error("JWT expired")]) {
+    cleanup();
+    const fake = setup({ session: sessionFor() });
+    globalThis.__svc.getUserProfile = async () => { throw err; };
+    await mount();
+    await waitFor(() => assert.equal(fake.calls.signOut, 1));
+    assert.match(globalThis.__ctx.authError, /sesión ya no es válida/);
+    assert.doesNotMatch(globalThis.__ctx.authError, /RLS|políticas/, "ya no se muestra texto para desarrolladores");
+    assert.equal(globalThis.__ctx.profileError, "");
+  }
+});
+
+test("M-06: el callback de onAuthStateChange es síncrono y NO consulta Supabase dentro de él (evita el interbloqueo)", async () => {
+  const fake = setup({ session: null });
+  let loads = 0; globalThis.__svc.getUserProfile = async () => { loads++; return PROFILE; };
+  await mount();
+  let ret;
+  act(() => { ret = fake.emit("SIGNED_IN", sessionFor()); });
+  assert.equal(ret, undefined, "el callback no devuelve una promesa (no hace await dentro del candado de supabase-js)");
+  assert.equal(loads, 0, "la lectura del perfil no ocurre dentro del callback");
+  await waitFor(() => assert.equal(loads, 1));
+  await waitFor(() => assert.equal(globalThis.__ctx.userProfile?.companyId, "c1"));
+});
+
+test("M-06: bootstrap + INITIAL_SESSION (y eventos seguidos) comparten UNA sola carga de perfil", async () => {
+  const fake = setup({ session: sessionFor() });
+  let loads = 0; let release; const gate = new Promise((r) => { release = r; });
+  globalThis.__svc.getUserProfile = async () => { loads++; await gate; return PROFILE; };
+  render(<AuthProvider><Probe /></AuthProvider>);
+  await act(async () => { await tick(); });
+  act(() => { fake.emit("INITIAL_SESSION", sessionFor()); fake.emit("SIGNED_IN", sessionFor()); });
+  await act(async () => { await tick(); release(); await tick(); });
+  await waitFor(() => assert.match(probe(), /ready/));
+  assert.equal(loads, 1);
+});
+
+test("M-06: TOKEN_REFRESHED del mismo usuario no vuelve a leer el perfil; un usuario distinto sí", async () => {
+  const fake = setup({ session: sessionFor() });
+  let loads = 0; globalThis.__svc.getUserProfile = async () => { loads++; return PROFILE; };
+  await mount();
+  const base = loads;
+  await act(async () => { fake.emit("TOKEN_REFRESHED", sessionFor()); await tick(); });
+  assert.equal(loads, base, "renovar el token no recarga el perfil");
+  await act(async () => { fake.emit("SIGNED_IN", { ...sessionFor(), user: { ...sessionFor().user, id: "u2" } }); await tick(); });
+  assert.equal(loads, base + 1);
+});
+
+test("M-06: SIGNED_OUT limpia el error de perfil", async () => {
+  const fake = setup({ session: sessionFor() });
+  globalThis.__svc.getUserProfile = async () => { throw new TypeError("Failed to fetch"); };
+  await mount();
+  assert.notEqual(globalThis.__ctx.profileError, "");
+  await act(async () => { fake.emit("SIGNED_OUT", null); await tick(); });
+  assert.equal(globalThis.__ctx.profileError, "");
+  assert.equal(probe().startsWith("nouser"), true);
+});
+
+test("M-06: isAuthRejection distingue rechazo del servidor de fallo pasajero", () => {
+  for (const e of [{ status: 401 }, { status: 403 }, { statusCode: 401 }, { code: "42501" }, { code: "PGRST301" }, new Error("JWT expired"), new Error('new row violates row-level security policy')]) assert.equal(isAuthRejection(e), true, JSON.stringify(e));
+  for (const e of [new TypeError("Failed to fetch"), { status: 500 }, { status: 503 }, { code: "PGRST000" }, { name: "AbortError", message: "timeout" }, null, undefined, "boom"]) assert.equal(isAuthRejection(e), false, String(e));
 });

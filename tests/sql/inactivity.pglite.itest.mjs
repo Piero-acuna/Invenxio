@@ -61,6 +61,8 @@ async function seed(n, name, { employee = true, sub = { status: "trial", plan: "
       if (c === "company_id") v = cid;
       else if (fk && last[fk.ref]) v = last[fk.ref];
       else if (c === "id" && /char|text/.test(d)) v = `id-${cid}-${t}`;
+      else if (t === "electronic_documents" && c === "tipo_doc") v = "03";
+      else if (t === "electronic_documents" && c === "status") v = "pending";
       else if (c in ov) v = ov[c];
       else if (d === "uuid") v = U(900000 + Math.floor(Math.random() * 1e6));
       else if (/char|text/.test(d)) v = "x";

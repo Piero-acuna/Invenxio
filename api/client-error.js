@@ -10,7 +10,9 @@
 // un fallo de RLS, de un error de pago del lado del cliente ni de una pantalla rota.
 //
 // ES UN ENDPOINT PÚBLICO DE ESCRITURA, así que está blindado contra abuso:
-//   • límite por IP (30/min) + tope GLOBAL (1 500/hora): pasado el tope se descarta en silencio;
+//   • límite por IP (30/min) + tope GLOBAL por hora, SEPARADO para anónimos (600) y para sesiones verificadas
+//     (3 000): quien inunde con IPs rotadas sin sesión no desplaza los reportes de usuarios reales. Pasado el
+//     tope se descarta en silencio;
 //   • cuerpo ≤ 8 KB, campos truncados, y se SANITIZA otra vez aquí (no se confía en el cliente:
 //     fuera JWT, "Bearer …", correos, claves);
 //   • se agrupa por huella (mismo error = 1 fila con contador) y la base limita a 5 000 huellas;
@@ -27,7 +29,8 @@ import { log as structuredLog, scrubText } from "./_log.js";
 
 const LEVELS = new Set(["warn", "error", "fatal"]);
 const MAX_BODY_CHARS = 8000;
-const GLOBAL_PER_HOUR = 1500;
+const GLOBAL_PER_HOUR_ANON = 600;
+const GLOBAL_PER_HOUR_AUTH = 3000;
 
 /** Normaliza un mensaje para agrupar: sin ids, números ni hashes variables. */
 export function normalizeForFingerprint(msg) {
@@ -89,7 +92,11 @@ export function createHandler(overrides = {}) {
       }
 
       // Tope global por hora: si alguien inunda el endpoint, se descarta en silencio.
-      const { data: g, error: gErr } = await admin.rpc("rate_limit_hit", { p_key: "client-error:global", p_max: GLOBAL_PER_HOUR, p_window_seconds: 3600 });
+      const { data: g, error: gErr } = await admin.rpc("rate_limit_hit", {
+        p_key: userId ? "client-error:global:auth" : "client-error:global:anon",
+        p_max: userId ? GLOBAL_PER_HOUR_AUTH : GLOBAL_PER_HOUR_ANON,
+        p_window_seconds: 3600,
+      });
       if (!gErr && g?.limited) return res.status(204).end();
 
       const { error } = await admin.rpc("record_app_error", {

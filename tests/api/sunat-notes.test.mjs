@@ -133,6 +133,13 @@ function mkApi(o = {}) {
     }
   }
   const admin = { from: (t) => new Q(t), async rpc(n, a) {
+    if (n === "create_einvoice_document") {
+      const f = a.p_fields, rows = db.electronic_documents;
+      if (rows.some((r) => r.company_id === a.p_company && r.sale_key === f.sale_key)) return { data: null, error: { code: "23505", message: "dup" } };
+      counters[a.p_serie] = (counters[a.p_serie] || 0) + 1;
+      const r = { id: "dddddddd-0000-4000-8000-" + String(100 + rows.length).padStart(12, "0"), updated_at: NOW.toISOString(), company_id: a.p_company, serie: a.p_serie, correlativo: counters[a.p_serie], ...f };
+      rows.push(r); return { data: r, error: null };
+    }
     if (n === "next_einvoice_number") { counters[a.p_serie] = (counters[a.p_serie] || 0) + 1; return { data: counters[a.p_serie], error: null }; }
     return { data: true, error: null };
   } };
@@ -143,7 +150,7 @@ function mkApi(o = {}) {
     checkTicket: async ({ ticket }) => { calls.check.push(ticket); const q = o.checks || [{ outcome: "accepted", code: "0", message: "aceptada", cdrXml: "<c/>" }]; return q[Math.min(calls.check.length - 1, q.length - 1)]; },
     sleep: async () => {},
   };
-  const handler = createHandler({ getAdmin: () => admin, verify: async () => ({ id: CID }), limit: async () => false, now: () => o.now || NOW, log: { info() {}, warn() {}, error() {} }, ...deps });
+  const handler = createHandler({ getAdmin: () => admin, verify: async () => ({ id: CID }), limit: async () => false, now: () => o.now || NOW, ...(o.clock ? { clock: o.clock } : {}), log: { info() {}, warn() {}, error() {} }, ...deps });
   return { db, calls, call: async (b) => { const res = makeRes(); await handler(makeReq(b, "POST"), res); return res; } };
 }
 const NOTE = (x = {}) => ({ action: "note", companyId: CID, kind: "07", documentId: DOC_ID, reasonCode: "01", reason: "Anulación", ...x });
@@ -253,7 +260,7 @@ test("PDF no aplica a bajas/resúmenes y check_status exige ticket", async () =>
 test("emitir sobre una venta cuyo comprobante ya fue dado de baja: 409, no reutiliza el número", async () => {
   const a = mkApi();
   const tx = "aaaaaaaa-0000-4000-8000-0000000000f1";
-  a.db.electronic_documents[0].status = "voided";
+  a.db.electronic_documents[0].status = "voided"; a.db.electronic_documents[0].transaction_ids = [tx];
   a.db.transactions.push({ id: tx, company_id: CID, type: "venta", product: "X", sku: "X", qty: 1, total: 10 });
   const r = await a.call({ action: "emit", companyId: CID, tipoDoc: "01", transactionIds: [tx], client: { numDoc: "20100070970", name: "ACME SAC" } });
   assert.equal(r.statusCode, 409); assert.match(r.body.error, /dado de baja/); assert.equal(a.calls.emit.length, 0);
@@ -297,4 +304,35 @@ test("permisos: facturar venta a proveedor exige gestionar_proveedores; ventas d
   const none = mkApi({ role: "employee", perms: {} });
   assert.equal((await none.call(SUP())).statusCode, 403);
   assert.equal((await none.call({ action: "status", companyId: CID })).statusCode, 403);
+});
+
+// ── M-04: presupuesto de tiempo de la baja ────────────────────────────────────
+test("M-04: si el envío de la baja tardó casi todo el tiempo, no se consulta el ticket inline: queda pendiente con ticket guardado", async () => {
+  let t = 0; const clock = () => t;
+  const a = mkApi({ clock, checks: [{ outcome: "accepted", code: "0", message: "ok", cdrXml: "<c/>" }] });
+  // simula un envío lento a SUNAT (30 s)
+  const orig = a.calls.submit.push.bind(a.calls.submit); a.calls.submit.push = (x) => { t += 30_000; return orig(x); };
+  const r = await a.call({ action: "void", companyId: CID, documentId: DOC_ID, reason: "x" });
+  assert.equal(r.statusCode, 200); assert.equal(r.body.pending, true);
+  assert.equal(a.calls.check.length, 0, "no se consultó el ticket");
+  assert.equal(a.db.electronic_documents[2].ticket, "T123", "el ticket quedó guardado");
+  assert.equal(a.db.electronic_documents[2].status, "pending");
+  assert.equal(a.db.electronic_documents[0].status, "accepted");
+  const c = await a.call({ action: "check_status", companyId: CID, documentId: a.db.electronic_documents[2].id });
+  assert.equal(c.body.document.status, "accepted"); assert.equal(a.db.electronic_documents[0].status, "voided");
+});
+
+test("M-04: las consultas inline se detienen cuando ya no cabe otra llamada completa dentro del presupuesto", async () => {
+  let t = 0; const clock = () => t;
+  const a = mkApi({ clock, submit: { outcome: "pending", ticket: "T9", xml: "<x/>", hash: "H" }, checks: [{ outcome: "pending" }] });
+  const orig = a.calls.check.push.bind(a.calls.check); a.calls.check.push = (x) => { t += 12_000; return orig(x); };
+  const r = await a.call({ action: "void", companyId: CID, documentId: DOC_ID, reason: "x" });
+  assert.equal(r.body.pending, true);
+  assert.ok(a.calls.check.length >= 1 && a.calls.check.length < 3, `consultas: ${a.calls.check.length}`);
+});
+
+test("M-04: con SUNAT rápido sigue resolviendo la baja en la misma llamada", async () => {
+  const a = mkApi({ clock: () => 0 });
+  const r = await a.call({ action: "void", companyId: CID, documentId: DOC_ID, reason: "x" });
+  assert.equal(r.body.ok, true); assert.equal(r.body.document.status, "accepted");
 });

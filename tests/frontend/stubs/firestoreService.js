@@ -23,3 +23,8 @@ export const updateProductChecked = async (_cid, id, data) => {
 export const listPurchaseLots = async (...a) => (await globalThis.__svc?.listPurchaseLots?.(...a)) ?? [];
 export const addProduct = async (_cid, d) => { (globalThis.__calls.added ||= []).push(d); if (globalThis.__failAdd) throw new Error("boom"); return "new-store-id"; };
 export const updateMyPhone = async (...a) => (await globalThis.__svc?.updateMyPhone?.(...a)) ?? null;
+
+export const subscribeToCollection = (...a) => globalThis.__svc?.subscribeToCollection?.(...a);
+export const recordSale = (...a) => globalThis.__svc?.recordSale?.(...a);
+export const getSaleTransactions = (...a) => globalThis.__svc?.getSaleTransactions?.(...a);
+export const getNextInvoiceNumber = async (...a) => (await globalThis.__svc?.getNextInvoiceNumber?.(...a)) ?? "F001-00000001";

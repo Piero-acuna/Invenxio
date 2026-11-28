@@ -71,7 +71,8 @@ export default function ImportExcelModal({
       setRows(parsed);
       setStage("preview");
     } catch (err) {
-      setReadError(logAndGetErrorMessage(err, "Error al leer el Excel:", "No se pudo leer el archivo. Verifica que sea un .xlsx o .xls válido."));
+      // Los topes de tamaño/filas (L-05) traen un mensaje claro para el usuario; lo demás sigue siendo genérico.
+      setReadError(err?.userFacing ? err.message : logAndGetErrorMessage(err, "Error al leer el Excel:", "No se pudo leer el archivo. Verifica que sea un .xlsx o .xls válido."));
     } finally {
       if (inputRef.current) inputRef.current.value = "";
     }

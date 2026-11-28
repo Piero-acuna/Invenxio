@@ -150,12 +150,38 @@ export function subscribeToChannel({ buildChannel, refetch }) {
 //    en los payloads de insert/update (a diferencia de Firestore, donde
 //    serverTimestamp() se pasaba explícito en cada escritura).
 
+// ── Reintento con espera creciente (M-07) ─────────────────────────────────
+// Antes, si la primera carga fallaba (corte de red, 5xx, JWT vencido) solo se registraba el error:
+// la UI se quedaba en "cargando" para siempre y nunca se volvía a intentar. Ahora cada fallo
+// avisa a la UI (`onError`) y se reintenta a los 2 s, 4 s, 8 s… (máx. 60 s) hasta lograrlo o
+// hasta que se cancele la suscripción. Al lograrlo se avisa `onError(null)`.
+export const RETRY_BASE_MS = 2000;
+export const RETRY_MAX_MS = 60000;
+export const retryDelay = (attempt) => Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** Math.min(attempt, 10));
+
+export function createRetrier(run, isCancelled) {
+  let attempts = 0;
+  let timer = null;
+  return {
+    /** Programa un reintento (si no hay ya uno pendiente). */
+    failed() {
+      if (timer || isCancelled()) return;
+      const delay = retryDelay(attempts++);
+      timer = setTimeout(() => { timer = null; if (!isCancelled()) run(); }, delay);
+    },
+    /** Una carga salió bien: se reinicia la espera. */
+    ok() { attempts = 0; if (timer) { clearTimeout(timer); timer = null; } },
+    stop() { if (timer) { clearTimeout(timer); timer = null; } },
+  };
+}
+
 /**
  * Suscripción en tiempo real a una colección de la empresa — mismo contrato
  * que el subscribeToCollection original de Firestore: (companyId, colName,
- * onData, orderField) → unsubscribe().
+ * onData, orderField) → unsubscribe(). `onError(error|null)` es opcional: se llama con el error cuando
+ * una carga falla (se reintenta sola, ver createRetrier) y con null cuando vuelve a funcionar.
  */
-export function subscribeToCollection(companyId, table, onData, orderField = "createdAt", limit = null) {
+export function subscribeToCollection(companyId, table, onData, orderField = "createdAt", limit = null, onError = null) {
   const tableName = camelToSnakeStr(table);
   const orderCol = camelToSnakeStr(orderField);
   let cancelled = false;
@@ -164,28 +190,34 @@ export function subscribeToCollection(companyId, table, onData, orderField = "cr
   // PostgREST corta SIEMPRE en 1000 filas (max-rows). Sin `limit` se pagina de 1000 en
   // 1000 para no perder en silencio las filas siguientes (clientes con catálogos grandes).
   const PAGE = 1000;
+  const retrier = createRetrier(() => fetchAll(), () => cancelled);
   async function fetchAll() {
     const rows = [];
-    for (let from = 0; ; from += PAGE) {
-      const want = limit ? Math.min(PAGE, limit - rows.length) : PAGE;
-      if (want <= 0) break;
-      const { data, error } = await supabase
-        .from(tableName)
-        .select("*")
-        .eq("company_id", companyId)
-        .order(orderCol, { ascending: false })
-        .order("id", { ascending: true })          // desempate estable entre páginas
-        .range(from, from + want - 1);
-      if (error) {
-        logError(`[supabase] subscribeToCollection(${tableName}):`, error);
-        return;
+    try {
+      for (let from = 0; ; from += PAGE) {
+        const want = limit ? Math.min(PAGE, limit - rows.length) : PAGE;
+        if (want <= 0) break;
+        const { data, error } = await supabase
+          .from(tableName)
+          .select("*")
+          .eq("company_id", companyId)
+          .order(orderCol, { ascending: false })
+          .order("id", { ascending: true })          // desempate estable entre páginas
+          .range(from, from + want - 1);
+        if (error) throw error;
+        rows.push(...data);
+        if (data.length < want) break;
       }
-      rows.push(...data);
-      if (data.length < want) break;
+    } catch (error) {
+      logError(`[supabase] subscribeToCollection(${tableName}):`, error);
+      if (!cancelled) { onError?.(error); retrier.failed(); }
+      return;
     }
     if (!cancelled) {
+      retrier.ok();
       currentData = rowsToCamel(rows);
       onData(currentData);
+      onError?.(null);
     }
   }
 
@@ -241,6 +273,7 @@ export function subscribeToCollection(companyId, table, onData, orderField = "cr
 
   return () => {
     cancelled = true;
+    retrier.stop();
     unsubscribeChannel();
   };
 }
@@ -249,20 +282,30 @@ export function subscribeToCollection(companyId, table, onData, orderField = "cr
  * Suscripción en tiempo real a UNA fila (equivalente a onSnapshot de un
  * doc() de Firestore) — usada para companies/{id} y meta/subscription.
  */
-export function subscribeToRow(table, matchColumn, matchValue, onData) {
+export function subscribeToRow(table, matchColumn, matchValue, onData, onError = null) {
   let cancelled = false;
+  const retrier = createRetrier(() => fetchOne(), () => cancelled);
 
   async function fetchOne() {
-    const { data, error } = await supabase
-      .from(table)
-      .select("*")
-      .eq(matchColumn, matchValue)
-      .maybeSingle();
-    if (error) {
+    let row;
+    try {
+      const { data, error } = await supabase
+        .from(table)
+        .select("*")
+        .eq(matchColumn, matchValue)
+        .maybeSingle();
+      if (error) throw error;
+      row = data;
+    } catch (error) {
       logError(`[supabase] subscribeToRow(${table}):`, error);
+      if (!cancelled) { onError?.(error); retrier.failed(); }
       return;
     }
-    if (!cancelled) onData(data ? rowToCamel(data) : null);
+    if (!cancelled) {
+      retrier.ok();
+      onData(row ? rowToCamel(row) : null);
+      onError?.(null);
+    }
   }
 
   fetchOne();
@@ -287,6 +330,7 @@ export function subscribeToRow(table, matchColumn, matchValue, onData) {
 
   return () => {
     cancelled = true;
+    retrier.stop();
     if (debounceTimer) clearTimeout(debounceTimer);
     unsubscribeChannel();
   };

@@ -3,7 +3,7 @@
 // El ajuste de stock (adjustProductStock) ahora es una función RPC atómica
 // (ver supabase/migrations/0003_functions.sql) en vez de un runTransaction.
 // ─────────────────────────────────────────────────────────────────────────────
-import { supabase, paramsToSnake, assertNoError, rowsToCamel, uniqueChannelName, subscribeToChannel } from "./shared";
+import { supabase, paramsToSnake, assertNoError, rowsToCamel, uniqueChannelName, subscribeToChannel, createRetrier } from "./shared";
 import { getLocalDateTimeParams } from "../../utils/localDateTime";
 import { logError } from "../../utils/logger";
 
@@ -51,22 +51,28 @@ export async function deleteProduct(companyId, productId) {
  * Suscripción al historial de UN producto (equivalente a la subcolección
  * history/ de Firestore, ahora filtrada por product_id).
  */
-export function subscribeToProductHistory(companyId, productId, onData, maxEntries = 50) {
+export function subscribeToProductHistory(companyId, productId, onData, maxEntries = 50, onError = null) {
   let cancelled = false;
+  const retrier = createRetrier(() => fetchAll(), () => cancelled);   // M-07: reintenta con espera creciente
 
   async function fetchAll() {
-    const { data, error } = await supabase
-      .from("product_history")
-      .select("*")
-      .eq("company_id", companyId)
-      .eq("product_id", productId)
-      .order("created_at", { ascending: false })
-      .limit(maxEntries);
-    if (error) {
+    let rows;
+    try {
+      const { data, error } = await supabase
+        .from("product_history")
+        .select("*")
+        .eq("company_id", companyId)
+        .eq("product_id", productId)
+        .order("created_at", { ascending: false })
+        .limit(maxEntries);
+      if (error) throw error;
+      rows = data;
+    } catch (error) {
       logError("[supabase] subscribeToProductHistory:", error);
+      if (!cancelled) { onError?.(error); retrier.failed(); }
       return;
     }
-    if (!cancelled) onData(rowsToCamel(data));
+    if (!cancelled) { retrier.ok(); onData(rowsToCamel(rows)); onError?.(null); }
   }
 
   fetchAll();
@@ -89,6 +95,7 @@ export function subscribeToProductHistory(companyId, productId, onData, maxEntri
 
   return () => {
     cancelled = true;
+    retrier.stop();
     if (debounceTimer) clearTimeout(debounceTimer);
     unsubscribeChannel();
   };

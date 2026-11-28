@@ -24,6 +24,7 @@ for (const file of tests) {
       b.onResolve({ filter: /services\/firestoreService$/ }, () => ({ path: path.join(here, "stubs/firestoreService.js") }));
       b.onResolve({ filter: /components\/BarcodeUI$|^\.{1,2}\/BarcodeUI$/ }, () => ({ path: path.join(here, "stubs/BarcodeUI.jsx") }));
       b.onResolve({ filter: /firestore\/transactions$/ }, () => ({ path: path.join(here, "stubs/transactions.js") }));
+      if (file.startsWith("SaleReceipt")) b.onResolve({ filter: /utils\/emitReceiptDocument$/ }, () => ({ path: path.join(here, "stubs/emitReceiptDocument.js") }));
       if (!realAuth) b.onResolve({ filter: /contexts\/AuthContext(\.jsx)?$/ }, () => ({ path: path.join(here, "stubs/AuthContext.jsx") }));
       if (file.startsWith("App.")) {   // App.jsx: se sustituyen las pantallas pesadas; ChangePasswordScreen y ErrorBoundary son los reales
         b.onResolve({ filter: /\/InventorySystem$/ }, () => ({ path: path.join(here, "stubs/InventorySystem.jsx") }));
@@ -34,7 +35,7 @@ for (const file of tests) {
   const outfile = path.join(out, file.replace(".jsx", ".mjs"));
   await build({
     entryPoints: [path.join(here, file)], outfile, bundle: true, platform: "node", format: "esm",
-    jsx: "automatic", loader: { ".js": "jsx" }, external: ["jsdom"], plugins: [alias], logLevel: "error",
+    jsx: "automatic", loader: { ".js": "jsx" }, external: ["jsdom", "xlsx"], plugins: [alias], logLevel: "error",
     // Los *.prod.test.jsx se compilan como PRODUCCIÓN (import.meta.env.PROD=true) para probar el cableado real de la telemetría.
     define: { "import.meta.env": file.includes(".prod.") ? '{"PROD":true,"VITE_APP_RELEASE":"abc123def456"}' : "{}" },
     banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },

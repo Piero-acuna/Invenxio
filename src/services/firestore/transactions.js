@@ -97,7 +97,7 @@ export async function getDashboardTransactionsSummary(companyId) {
  * products.presentations / pack_qty / price reales, nunca contra `qty` o
  * cualquier precio que mande el carrito (ver record_sale() SQL).
  */
-export async function recordSale(companyId, { cartItems, userName, clientName = "Cliente", paymentMethod = "Efectivo" }) {
+export async function recordSale(companyId, { cartItems, userName, clientName = "Cliente", paymentMethod = "Efectivo", requestId = null }) {
   const cart = cartItems.map((item) => ({
     id: item.id,
     name: item.name,
@@ -114,9 +114,28 @@ export async function recordSale(companyId, { cartItems, userName, clientName = 
     p_client_name: clientName || "Cliente",
     p_payment_method: paymentMethod || "Efectivo",
     p_client_date: clientDate,
+    p_request_id: requestId || null,
   });
   assertNoError(error, "recordSale");
   return data; // array de ids de transacción creadas
+}
+
+/**
+ * Transacciones de venta recién registradas (las que devolvió record_sale), en el orden de `ids`.
+ * Es la fuente del comprobante (M-08): lo que realmente quedó guardado en el servidor.
+ * Un cajero con registrar_ventas puede leer las ventas de su empresa (RLS transactions_select).
+ */
+export async function getSaleTransactions(companyId, ids) {
+  const list = Array.isArray(ids) ? ids.filter(Boolean) : [];
+  if (list.length === 0) return [];
+  const { data, error } = await supabase
+    .from("transactions")
+    .select("*")
+    .eq("company_id", companyId)
+    .in("id", list);
+  assertNoError(error, "getSaleTransactions");
+  const byId = new Map(rowsToCamel(data).map((r) => [r.id, r]));
+  return list.map((id) => byId.get(id)).filter(Boolean);
 }
 
 /**

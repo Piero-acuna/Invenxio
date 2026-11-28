@@ -118,14 +118,25 @@ export default async function handler(req, res) {
       return res.status(403).json({ ok: false, error: "No puedes registrar empleados hasta renovar tu suscripción." });
     }
 
+    // L-05: tope de empleados ACTIVOS por empresa (50 por defecto; MAX_EMPLOYEES_PER_COMPANY lo cambia, máx. 200).
+    // El respaldo duro está en la base (0057, 200 en total): este chequeo da el mensaje claro.
+    const maxEmployees = Math.min(200, Math.max(1, Number(process.env.MAX_EMPLOYEES_PER_COMPANY) || 50));
+    const { count: activeEmployees, error: countErr } = await admin
+      .from("users").select("id", { count: "exact", head: true })
+      .eq("company_id", companyId).eq("role", "empleado").eq("active", true);
+    if (countErr) throw countErr;
+    if ((activeEmployees ?? 0) >= maxEmployees) {
+      return res.status(409).json({ ok: false, error: `Llegaste al máximo de ${maxEmployees} empleados activos por empresa. Desactiva a alguno o escríbenos para ampliar el límite.` });
+    }
+
     // 1. Cuenta de Auth del empleado.
     const { data: created, error: createErr } = await admin.auth.admin.createUser({
       email,
       password,
       email_confirm: true, // no exigimos verificación de correo, como en Firebase
-      // El Dueño eligió/generó esta contraseña: el empleado debe cambiarla en su primer
-      // inicio de sesión (la app lo fuerza con ChangePasswordScreen).
-      user_metadata: { name, must_change_password: true },
+      // La marca "debe cambiar la contraseña" YA NO va en user_metadata (el usuario puede editarlo, L-01):
+      // se enciende en public.users con require_password_change() más abajo.
+      user_metadata: { name },
     });
     if (createErr) {
       // Mensajes controlados: no se devuelve el texto interno del proveedor de Auth.
@@ -153,6 +164,12 @@ export default async function handler(req, res) {
         permissions: DEFAULT_PERMISSIONS,
       });
       if (insertErr) throw insertErr;
+
+      // L-01: el Dueño eligió/generó esta contraseña, así que el empleado debe cambiarla en su primer inicio de
+      // sesión. La marca vive en public.users (el usuario no puede escribirla) y mientras esté encendida el
+      // empleado no tiene permisos en la base (has_perm), aunque modifique el cliente.
+      const { error: flagErr } = await admin.rpc("require_password_change", { p_uid: uid });
+      if (flagErr) throw flagErr;
 
       // 3. Permisos reales elegidos en el formulario.
       if (permissions && Object.keys(permissions).length) {

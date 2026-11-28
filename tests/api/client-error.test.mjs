@@ -93,7 +93,7 @@ test("huella: estable ante ids/números/hashes de archivo/líneas; distinta si c
 test("tope GLOBAL por hora: si está agotado se descarta en silencio (204) y NO se escribe", async () => {
   const s = setup({ global: { data: { limited: true }, error: null } });
   assert.equal((await post(s, ok)).statusCode, 204); assert.equal(s.rec(), undefined);
-  const g = s.calls.find((c) => c.name === "rate_limit_hit").args; assert.equal(g.p_key, "client-error:global"); assert.equal(g.p_window_seconds, 3600);
+  const g = s.calls.find((c) => c.name === "rate_limit_hit").args; assert.equal(g.p_key, "client-error:global:anon"); assert.equal(g.p_max, 600); assert.equal(g.p_window_seconds, 3600);
 });
 
 test("si falla el contador global, el error IGUAL se registra", async () => {
@@ -107,4 +107,19 @@ test("si la base falla al registrar: 204 igualmente (la telemetría nunca genera
   assert.equal(res.statusCode, 204); assert.ok(s.logs.error.some((a) => /no se pudo registrar/.test(a[0])));
   const s2 = setup(); s2.handler = createHandler({ getAdmin: () => { throw new Error("sin cliente"); }, verify: async () => ({}), limit: async () => false, log: { error() {} } });
   assert.equal((await post(s2, ok)).statusCode, 204);
+});
+
+test("M-05: con sesión verificada el tope global es otro (más alto) y no comparte contador con los anónimos", async () => {
+  const s = setup({ verify: async () => ({ id: CID }) });
+  const res = await post(s, ok, { authorization: "Bearer tok" });
+  assert.equal(res.statusCode, 204);
+  const g = s.calls.find((c) => c.name === "rate_limit_hit").args;
+  assert.equal(g.p_key, "client-error:global:auth"); assert.equal(g.p_max, 3000);
+  assert.equal(s.rec().p_user, CID);
+});
+
+test("M-05: un token inválido cae al contador anónimo", async () => {
+  const s = setup();
+  await post(s, ok, { authorization: "Bearer malo" });
+  assert.equal(s.calls.find((c) => c.name === "rate_limit_hit").args.p_key, "client-error:global:anon");
 });
