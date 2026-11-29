@@ -21,7 +21,7 @@ import { useAuth } from "./contexts/AuthContext";
 import {
   subscribeToEmployees, updateUserPermissions, setEmployeeActive,
   subscribeToCompany, updateCompanyBilling, subscribeToSubscription,
-} from "./services/firestoreService";
+} from "./services/dataService";
 import RolePanelPage, { RolePanelButton, RoleBadge } from "./components/RolePanel";
 import { hasPermission, canSeeTab, TAB_DEFS } from "./config/permissions";
 import { useCollection } from "./hooks/useCollection";
@@ -98,26 +98,28 @@ export default function InventoryApp() {
     eliminarRegistros:    hasPermission(userProfile, "eliminar_registros"),
   };
 
-  const [activeTab, setActiveTab] = useState(visibleTabs[0]?.id || "inventory");
-  // Si cambian los permisos (o el usuario) y la pestaña activa ya no está
-  // permitida, saltamos a la primera pestaña que sí puede ver.
-  useEffect(() => {
-    if (visibleTabs.length && !visibleTabs.some(t => t.id === activeTab)) {
-      setActiveTab(visibleTabs[0].id);
-    }
-  }, [userProfile, activeTab]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [requestedTab, setActiveTab] = useState(visibleTabs[0]?.id || "inventory");
+  // Si cambian los permisos (o el usuario) y la pestaña elegida ya no está
+  // permitida, se muestra la primera pestaña que sí puede ver. Se DERIVA al
+  // renderizar (sin efecto): L-07, evita un render extra con la pestaña vieja.
+  const activeTab = !visibleTabs.length || visibleTabs.some(t => t.id === requestedTab)
+    ? requestedTab
+    : visibleTabs[0].id;
 
   // ── Equipo de la empresa (solo se carga si el usuario puede gestionarlo) ──
-  const [employees,        setEmployees]        = useState([]);
-  const [employeesLoading, setEmployeesLoading]  = useState(true);
+  // El estado se guarda junto con la empresa a la que pertenece: "cargando" y la
+  // lista se derivan al renderizar (L-07: sin setState síncrono dentro del efecto).
+  const [employeesState, setEmployeesState] = useState({ key: null, items: [] });
+  const canLoadEmployees = !!(companyId && canManage);
+  const employees        = employeesState.key === companyId ? employeesState.items : [];
+  const employeesLoading = canLoadEmployees && employeesState.key !== companyId;
   useEffect(() => {
-    if (!companyId || !canManage) { setEmployeesLoading(false); return; }
+    if (!canLoadEmployees) return undefined;
     const unsub = subscribeToEmployees(companyId, (items) => {
-      setEmployees(items);
-      setEmployeesLoading(false);
+      setEmployeesState({ key: companyId, items });
     });
     return unsub;
-  }, [companyId, canManage]);
+  }, [companyId, canLoadEmployees]);
 
   // HALLAZGO CORREGIDO: estos 5 handlers (los de acá abajo también) no
   // tenían NINGÚN try/catch propio — simplemente reenviaban la llamada tal

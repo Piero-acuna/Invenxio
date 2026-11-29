@@ -11,7 +11,7 @@ import {
   FileSpreadsheet, FileDown, Printer,
 } from "lucide-react";
 const TransactionCharts = lazy(() => import("./TransactionCharts"));   // recharts (~120 kB gzip) solo al abrir los gráficos
-import { getNextInvoiceNumber } from "../services/firestoreService";
+import { getNextInvoiceNumber } from "../services/dataService";
 import { exportToExcel } from "../utils/exportExcel";
 import { emitReceiptDocument } from "../utils/emitReceiptDocument";
 import { printThermalReceipt } from "../utils/printThermalReceipt";

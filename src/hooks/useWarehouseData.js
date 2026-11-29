@@ -8,7 +8,7 @@ import { useState, useEffect } from "react";
 import {
   subscribeToLocations, subscribeToWarehouseStock,
   subscribeToWarehouseMovements, subscribeToWarehouseProducts,
-} from "../services/firestoreService";
+} from "../services/dataService";
 
 export function useWarehouseData(companyId) {
   const [locations,         setLocations]         = useState([]);

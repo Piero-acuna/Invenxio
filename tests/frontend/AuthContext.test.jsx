@@ -3,7 +3,7 @@ import React from "react";
 import test, { afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { render, screen, cleanup, waitFor, act } from "@testing-library/react";
-import { AuthProvider, useAuth } from "../../src/contexts/AuthContext.jsx";
+import { AuthProvider, useAuth, PROFILE_FRESH_MS } from "../../src/contexts/AuthContext.jsx";
 import { reportClientError, __resetTelemetry } from "../../src/utils/telemetry.js";
 import { isAuthRejection } from "../../src/utils/authErrors.js";
 
@@ -230,6 +230,65 @@ test("M-06: TOKEN_REFRESHED del mismo usuario no vuelve a leer el perfil; un usu
   assert.equal(loads, base, "renovar el token no recarga el perfil");
   await act(async () => { fake.emit("SIGNED_IN", { ...sessionFor(), user: { ...sessionFor().user, id: "u2" } }); await tick(); });
   assert.equal(loads, base + 1);
+});
+
+// L-08: supabase-js re-emite SIGNED_IN / INITIAL_SESSION / USER_UPDATED al volver a la pestaña. Con el perfil del
+// mismo usuario ya cargado y reciente, eso no debe repetir lecturas de perfil, empresa ni el latido de actividad.
+const touches = (fake) => fake.calls.rpc.filter((n) => n === "touch_company_activity").length;
+const withClock = async (offsetMs, fn) => {
+  const real = Date.now; Date.now = () => real() + offsetMs;
+  try { await fn(); } finally { Date.now = real; }
+};
+
+test("L-08: SIGNED_IN / INITIAL_SESSION / USER_UPDATED del mismo usuario con perfil reciente NO repiten lecturas ni el latido", async () => {
+  const fake = setup({ session: sessionFor() });
+  let loads = 0, companyLoads = 0;
+  globalThis.__svc.getUserProfile = async () => { loads++; return { id: "u1", name: "Ana", companyId: "c1", role: "empleado", active: true }; };
+  globalThis.__svc.getCompanyProfile = async () => { companyLoads++; return { name: "Tienda" }; };
+  await mount();
+  const [l0, c0, t0] = [loads, companyLoads, touches(fake)];
+  assert.ok(l0 >= 1 && t0 >= 1);
+  for (const ev of ["SIGNED_IN", "INITIAL_SESSION", "USER_UPDATED", "TOKEN_REFRESHED"]) {
+    await act(async () => { fake.emit(ev, sessionFor()); await tick(); });
+  }
+  assert.equal(loads, l0, "perfil: sin lecturas nuevas");
+  assert.equal(companyLoads, c0, "empresa: sin lecturas nuevas");
+  assert.equal(touches(fake), t0, "latido: no se repite");
+  assert.equal(globalThis.__ctx.userProfile?.companyId, "c1", "el estado sigue intacto");
+});
+
+test("L-08: pasado PROFILE_FRESH_MS un SIGNED_IN del mismo usuario SÍ vuelve a leer (detecta, p. ej., una desactivación)", async () => {
+  const fake = setup({ session: sessionFor() });
+  let loads = 0;
+  globalThis.__svc.getUserProfile = async () => { loads++; return { id: "u1", name: "Ana", companyId: "c1", role: "empleado", active: true }; };
+  await mount();
+  const base = loads;
+  await withClock(PROFILE_FRESH_MS + 1000, async () => {
+    await act(async () => { fake.emit("SIGNED_IN", sessionFor()); await tick(); });
+  });
+  assert.equal(loads, base + 1);
+});
+
+test("L-08: tras cerrar sesión, volver a entrar con el mismo usuario lee el perfil de nuevo", async () => {
+  const fake = setup({ session: sessionFor() });
+  let loads = 0;
+  globalThis.__svc.getUserProfile = async () => { loads++; return { id: "u1", name: "Ana", companyId: "c1", role: "empleado", active: true }; };
+  await mount();
+  const base = loads;
+  await act(async () => { fake.emit("SIGNED_OUT", null); await tick(); });
+  await act(async () => { fake.emit("SIGNED_IN", sessionFor()); await tick(); });
+  await waitFor(() => assert.equal(loads, base + 1));
+});
+
+test("L-08: si la carga del perfil falló (red), un SIGNED_IN posterior sí reintenta", async () => {
+  const fake = setup({ session: sessionFor() });
+  let loads = 0;
+  globalThis.__svc.getUserProfile = async () => { loads++; if (loads === 1) throw new TypeError("Failed to fetch"); return { id: "u1", name: "Ana", companyId: "c1", role: "empleado", active: true }; };
+  await mount();
+  assert.notEqual(globalThis.__ctx.profileError, "");
+  await act(async () => { fake.emit("SIGNED_IN", sessionFor()); await tick(); });
+  await waitFor(() => assert.equal(globalThis.__ctx.userProfile?.companyId, "c1"));
+  assert.equal(globalThis.__ctx.profileError, "");
 });
 
 test("M-06: SIGNED_OUT limpia el error de perfil", async () => {

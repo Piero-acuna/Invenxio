@@ -1,11 +1,11 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // src/hooks/useCollection.js
-// Hook compartido: se suscribe en tiempo real a una colección de Firestore
+// Hook compartido: se suscribe en tiempo real a una colección de Supabase
 // de la empresa actual y expone [items, loading].
 // Extraído de InventorySystem.jsx al separar el monolito por módulos.
 // ─────────────────────────────────────────────────────────────────────────────
 import { useState, useEffect } from "react";
-import { subscribeToCollection } from "../services/firestoreService";
+import { subscribeToCollection } from "../services/dataService";
 
 export function useCollection(companyId, colName, orderField = "createdAt", limit = null) {
   const [items,   setItems]   = useState([]);

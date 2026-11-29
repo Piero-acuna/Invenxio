@@ -21,9 +21,12 @@ for (const file of tests) {
     name: "alias",
     setup(b) {
       b.onResolve({ filter: /lib\/supabaseClient$/ }, () => ({ path: path.join(here, "stubs/supabaseClient.js") }));
-      b.onResolve({ filter: /services\/firestoreService$/ }, () => ({ path: path.join(here, "stubs/firestoreService.js") }));
+      b.onResolve({ filter: /services\/dataService$/ }, () => ({ path: path.join(here, "stubs/dataService.js") }));
       b.onResolve({ filter: /components\/BarcodeUI$|^\.{1,2}\/BarcodeUI$/ }, () => ({ path: path.join(here, "stubs/BarcodeUI.jsx") }));
-      b.onResolve({ filter: /firestore\/transactions$/ }, () => ({ path: path.join(here, "stubs/transactions.js") }));
+      b.onResolve({ filter: /data\/transactions$/ }, () => ({ path: path.join(here, "stubs/transactions.js") }));
+      if (file.startsWith("BillingTab")) {   // las secciones de SUNAT tienen sus propias pruebas: aquí se sustituyen por un hueco
+        b.onResolve({ filter: /\/(EinvoiceSettings|EinvoiceDocuments)$/ }, () => ({ path: path.join(here, "stubs/Empty.jsx") }));
+      }
       if (file.startsWith("SaleReceipt")) b.onResolve({ filter: /utils\/emitReceiptDocument$/ }, () => ({ path: path.join(here, "stubs/emitReceiptDocument.js") }));
       if (!realAuth) b.onResolve({ filter: /contexts\/AuthContext(\.jsx)?$/ }, () => ({ path: path.join(here, "stubs/AuthContext.jsx") }));
       if (file.startsWith("App.")) {   // App.jsx: se sustituyen las pantallas pesadas; ChangePasswordScreen y ErrorBoundary son los reales

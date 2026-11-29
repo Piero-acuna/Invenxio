@@ -1,6 +1,6 @@
 // Cliente del endpoint /api/sunat (facturación electrónica SUNAT). El token del proveedor
 // nunca llega al navegador: solo viaja la sesión del usuario y el servidor hace el resto.
-import { supabase } from "./firestore/shared";
+import { supabase } from "./data/shared";
 import { parseJsonResponse } from "../utils/errors";
 
 async function post(body, { raw = false } = {}) {

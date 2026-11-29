@@ -6,7 +6,7 @@ import test, { afterEach, beforeEach, mock } from "node:test";
 import { setImmediate as nextTick } from "node:timers";
 import assert from "node:assert/strict";
 import { render, cleanup, act } from "@testing-library/react";
-import { subscribeToCollection, subscribeToRow, retryDelay, RETRY_MAX_MS } from "../../src/services/firestore/shared.js";
+import { subscribeToCollection, subscribeToRow, retryDelay, RETRY_MAX_MS } from "../../src/services/data/shared.js";
 import { useCollection } from "../../src/hooks/useCollection.js";
 
 const flush = () => new Promise((r) => nextTick(r));

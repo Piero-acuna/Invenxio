@@ -1,0 +1,11 @@
+src/services/firestore/companies.js
+src/services/firestore/employees.js
+src/services/firestore/expiryLots.js
+src/services/firestore/products.js
+src/services/firestore/shared.js
+src/services/firestore/supplierSales.js
+src/services/firestore/suppliers.js
+src/services/firestore/transactions.js
+src/services/firestore/warehouse.js
+src/services/firestoreService.js
+tests/frontend/stubs/firestoreService.js

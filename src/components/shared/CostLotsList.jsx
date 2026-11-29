@@ -5,7 +5,7 @@
 // Solo para quien ve finanzas (RLS también lo exige). `refreshKey` (ej. el stock) recarga la lista.
 // ─────────────────────────────────────────────────────────────────────────────
 import { useEffect, useState } from "react";
-import { listPurchaseLots } from "../../services/firestoreService";
+import { listPurchaseLots } from "../../services/dataService";
 import { formatMoney } from "../../utils/currency";
 import { logError } from "../../utils/logger";
 

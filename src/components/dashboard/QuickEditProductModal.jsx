@@ -14,7 +14,7 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { X, ArrowRight, AlertTriangle, CheckCircle2, RefreshCw } from "lucide-react";
-import { updateProductChecked } from "../../services/firestoreService";
+import { updateProductChecked } from "../../services/dataService";
 import { logAndGetErrorMessage } from "../../utils/errors";
 import { formatMoney } from "../../utils/currency";
 

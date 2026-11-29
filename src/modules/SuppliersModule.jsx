@@ -15,7 +15,7 @@ import {
   recordWarehousePurchase, recordPurchase, listPurchaseLots,
   updateSupplierSaleStatus, sellWarehouseToSupplier, cancelSupplierSale,
   getNextInvoiceNumber,
-} from "../services/firestoreService";
+} from "../services/dataService";
 import { exportToExcel } from "../utils/exportExcel";
 import { emitReceiptDocument } from "../utils/emitReceiptDocument";
 import { emitEinvoice, openEinvoicePdf, getEinvoiceStatus } from "../services/sunat";

@@ -8,14 +8,14 @@
 //
 // Cada fila puede tener `id` (si ya existe en la base) o no (si el usuario
 // la acaba de agregar en este formulario) — quien llama decide qué hacer
-// con eso al guardar (ver syncExpiryLots en services/firestore/expiryLots.js).
+// con eso al guardar (ver syncExpiryLots en services/data/expiryLots.js).
 // ─────────────────────────────────────────────────────────────────────────────
 import { Plus, Trash2 } from "lucide-react";
 
 let _localKeySeq = 0;
 
 /** Fila nueva y vacía, lista para agregar al array de lotes. */
-export function newEmptyLot() {
+function newEmptyLot() {
   return { _key: `new-${++_localKeySeq}`, id: null, entryDate: "", expiryDate: "", qty: "" };
 }
 

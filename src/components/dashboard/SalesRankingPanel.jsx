@@ -15,23 +15,7 @@ import { useMemo, useState } from "react";
 import { Trophy, ArrowDownCircle, Calendar, Pencil, Loader2, AlertTriangle } from "lucide-react";
 import { useProductSalesRanking } from "../../hooks/useDashboardSummary";
 import QuickEditProductModal from "./QuickEditProductModal";
-
-const pad = (n) => String(n).padStart(2, "0");
-const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-
-/** Rango [from, to] (AAAA-MM-DD, local) para cada preset. */
-export function presetRange(id, now = new Date()) {
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const back = (days) => { const d = new Date(today); d.setDate(d.getDate() - days); return d; };
-  switch (id) {
-    case "today": return { from: iso(today), to: iso(today) };
-    case "7d":    return { from: iso(back(6)), to: iso(today) };
-    case "30d":   return { from: iso(back(29)), to: iso(today) };
-    case "month": return { from: iso(new Date(today.getFullYear(), today.getMonth(), 1)), to: iso(today) };
-    case "all":   return { from: null, to: null };
-    default:      return null;
-  }
-}
+import { presetRange, buildRankings } from "../../utils/salesRanking";
 
 const PRESETS = [
   { id: "today", label: "Hoy" },
@@ -46,27 +30,6 @@ const TONE = {
   emerald: { icon: "text-emerald-400", bar: "bg-emerald-500", badge: "bg-emerald-500/15 text-emerald-400" },
   slate:   { icon: "text-slate-400",   bar: "bg-slate-500",   badge: "bg-slate-700 text-slate-300" },
 };
-
-/**
- * Arma las dos listas a partir del ranking del servidor.
- * Pura (sin React) para poder probarla.
- */
-export function buildRankings(rows, products, { includeZero, limit }) {
-  const sorted = [...rows].sort((a, b) => b.qty - a.qty);
-  const most = sorted.slice(0, Math.min(limit, sorted.length));
-  const mostKeys = new Set(most.map(r => r.key));
-  let pool = sorted.filter(r => !mostKeys.has(r.key));
-  if (includeZero) {
-    const soldKeys = new Set(rows.map(r => r.key));
-    const zero = (products || [])
-      .filter(p => !soldKeys.has(p.sku || p.name))
-      .map(p => ({ key: p.sku || p.name, name: p.name, sku: p.sku || null, qty: 0, total: 0 }));
-    pool = [...pool, ...zero];
-  }
-  // El #1 de "menos vendidos" es el de menos unidades.
-  const least = pool.sort((a, b) => a.qty - b.qty || String(a.name).localeCompare(String(b.name))).slice(0, limit);
-  return { most, least };
-}
 
 export default function SalesRankingPanel({ companyId, products = [], refreshKey, money, canEdit, canViewMoney, currencySymbol }) {
   const [preset, setPreset] = useState("all");

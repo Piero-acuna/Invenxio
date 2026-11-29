@@ -25,7 +25,7 @@ import {
   createCompany,
   getUserProfile,
   getCompanyProfile,
-} from "../services/firestoreService";
+} from "../services/dataService";
 import { LEGACY_DEFAULT_CONFIG } from "../config/countryConfig";
 import { parseJsonResponse } from "../utils/errors";
 import { logError } from "../utils/logger";
@@ -41,6 +41,12 @@ const readRecoveryFlag  = () => { try { return sessionStorage.getItem(RECOVERY_K
 const writeRecoveryFlag = (on) => { try { on ? sessionStorage.setItem(RECOVERY_KEY, "1") : sessionStorage.removeItem(RECOVERY_KEY); } catch { /* sin storage */ } };
 
 const PROFILE_RETRY_DELAYS_MS = [3000, 8000, 20000];
+// L-08: supabase-js vuelve a emitir SIGNED_IN (y a veces INITIAL_SESSION / USER_UPDATED) al volver a la pestaña
+// o al refrescar la sesión, sin que cambie nada. Mientras el perfil de ese mismo usuario sea más reciente que esto,
+// esos eventos no repiten las lecturas de perfil y empresa ni el latido de actividad. Pasado este tiempo sí se
+// vuelve a leer, así que una desactivación hecha por el Dueño se detecta al volver a la pestaña.
+export const PROFILE_FRESH_MS = 10 * 60 * 1000;
+const REVISIT_EVENTS = new Set(["SIGNED_IN", "INITIAL_SESSION", "USER_UPDATED"]);
 
 const AuthContext = createContext(null);
 
@@ -57,6 +63,7 @@ export function AuthProvider({ children }) {
   const [profileError, setProfileError] = useState("");   // fallo TRANSITORIO al cargar el perfil (la sesión se conserva)
   const inflightRef = useRef(null);       // { uid, promise }: una sola carga de perfil a la vez por usuario
   const profileUidRef = useRef(null);     // uid cuyo perfil ya está cargado
+  const profileLoadedAtRef = useRef(0);   // cuándo (Date.now) se cargó con éxito ese perfil
   const userRef = useRef(null);           // último usuario normalizado (para reintentar)
   const retryTimerRef = useRef(null);
   const retryCountRef = useRef(0);
@@ -158,6 +165,7 @@ export function AuthProvider({ children }) {
 
       if (profile) {
         profileUidRef.current = user.uid;
+        profileLoadedAtRef.current = Date.now();
         retryCountRef.current = 0;
         setProfileError("");
         setUserProfile(profile);
@@ -246,6 +254,7 @@ export function AuthProvider({ children }) {
         clearTimeout(retryTimerRef.current);
         retryCountRef.current = 0;
         profileUidRef.current = null;
+        profileLoadedAtRef.current = 0;
         setProfileError("");
         setUserProfile(null);
         setMustChange(false);
@@ -256,7 +265,11 @@ export function AuthProvider({ children }) {
         return;
       }
       // Renovar el token no cambia al usuario ni su perfil: no se vuelve a leer todo (ni se repite el latido).
-      if (_event === "TOKEN_REFRESHED" && profileUidRef.current === user.uid) return;
+      // L-08: lo mismo para los eventos "de regreso" del MISMO usuario mientras su perfil siga siendo reciente.
+      if (profileUidRef.current === user.uid) {
+        if (_event === "TOKEN_REFRESHED") return;
+        if (REVISIT_EVENTS.has(_event) && Date.now() - profileLoadedAtRef.current < PROFILE_FRESH_MS) return;
+      }
       setTimeout(async () => {
         if (!mounted) return;
         await loadProfile(user);

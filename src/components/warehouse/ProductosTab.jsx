@@ -14,7 +14,7 @@ import {
   X, Edit3, Trash2, Search, RefreshCw, CheckCircle, MapPin, Boxes, Plus, Info,
   ChevronDown, ChevronsDownUp, ChevronsUpDown, ScanBarcode,
 } from "lucide-react";
-import { updateWarehouseProduct, deleteWarehouseProduct, addWarehouseMovement, syncExpiryLots } from "../../services/firestoreService";
+import { updateWarehouseProduct, deleteWarehouseProduct, addWarehouseMovement, syncExpiryLots } from "../../services/dataService";
 import { logAndGetErrorMessage } from "../../utils/errors";
 import { calcUnitsPerCase } from "../../utils/packaging";
 import { EmptyState } from "../shared/StatusUI";
@@ -37,7 +37,7 @@ export default function ProductosTab({ warehouseProducts, stockByProduct, locati
   const [editItem, setEditItem] = useState(null);
   const [form,     setForm]     = useState(EMPTY_FORM);
   // "Lo que había" al abrir el editor de lotes — para detectar al Guardar
-  // cuáles se borraron (ver syncExpiryLots en services/firestore/expiryLots.js).
+  // cuáles se borraron (ver syncExpiryLots en services/data/expiryLots.js).
   const [originalExpiryLots, setOriginalExpiryLots] = useState([]);
   const [saving,   setSaving]   = useState(false);
   const [error,    setError]    = useState("");

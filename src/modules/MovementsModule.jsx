@@ -9,7 +9,7 @@ import {
   Search, Plus, ShoppingCart, Package, AlertTriangle, CheckCircle,
   Minus, Trash2, Zap, Clock, BookOpen, Loader2, ScanBarcode,
 } from "lucide-react";
-import { recordSale, getSaleTransactions, getNextInvoiceNumber } from "../services/firestoreService";
+import { recordSale, getSaleTransactions, getNextInvoiceNumber } from "../services/dataService";
 import { emitReceiptDocument } from "../utils/emitReceiptDocument";
 import { buildSaleReceipt, round2 } from "../utils/saleReceipt";
 import { logAndGetErrorMessage } from "../utils/errors";

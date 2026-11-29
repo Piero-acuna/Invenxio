@@ -25,7 +25,7 @@
 //
 // NOTA DE MIGRACIÓN: este archivo antes traducía códigos de Firebase/
 // Firestore ("permission-denied", "unavailable", ...). Como el proyecto ya
-// migró por completo a Supabase (ver src/services/firestore/*.js), esos
+// migró por completo a Supabase (ver src/services/data/*.js), esos
 // códigos nunca llegan a producirse — todo error de datos ahora es un
 // PostgrestError con un `code` de Postgres/PostgREST, así que el mapa de
 // abajo se actualizó para reflejar eso.

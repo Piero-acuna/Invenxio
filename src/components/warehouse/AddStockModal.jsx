@@ -6,7 +6,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { useState } from "react";
 import { X, RefreshCw, CheckCircle } from "lucide-react";
-import { addWarehouseMovement } from "../../services/firestoreService";
+import { addWarehouseMovement } from "../../services/dataService";
 import { logAndGetErrorMessage } from "../../utils/errors";
 import { calcUnitsFromPacks } from "../../utils/packaging";
 

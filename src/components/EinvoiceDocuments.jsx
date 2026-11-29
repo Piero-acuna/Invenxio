@@ -12,7 +12,7 @@ const STATUS = {
   accepted: ["Aceptado", "text-emerald-400"], pending: ["Pendiente", "text-amber-400"], rejected: ["Rechazado", "text-red-400"],
   error: ["Con error", "text-red-400"], voided: ["Dado de baja", "text-slate-400"],
 };
-export const CREDIT_OPTIONS = [
+const CREDIT_OPTIONS = [
   ["01", "Anulación de la operación"], ["06", "Devolución total"], ["02", "Anulación por error en el RUC"], ["03", "Corrección por error en la descripción"],
   ["07", "Devolución por ítem"], ["04", "Descuento global"], ["05", "Descuento por ítem"], ["09", "Disminución en el valor"],
 ];
@@ -34,7 +34,22 @@ export default function EinvoiceDocuments({ companyId }) {
     catch (e) { setError(logAndGetErrorMessage(e, "Error al leer los comprobantes:", "No se pudieron cargar los comprobantes.")); }
     finally { setLoading(false); }
   }, [companyId]);
-  useEffect(() => { load(); }, [load]);
+  // Carga inicial. Se hace aquí (no llamando a load()) porque load() enciende "loading" de forma
+  // síncrona y eso, dentro de un efecto, provoca un render en cascada (L-07). `loading` ya parte en true.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const rows = await listEinvoiceDocuments(companyId);
+        if (!cancelled) setDocs(rows);
+      } catch (e) {
+        if (!cancelled) setError(logAndGetErrorMessage(e, "Error al leer los comprobantes:", "No se pudieron cargar los comprobantes."));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [companyId]);
 
   const run = async (key, fn) => {
     setBusy(key); setMsg(""); setError("");

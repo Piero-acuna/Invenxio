@@ -10,7 +10,7 @@
 // Estos helpers son puramente de texto/nombres — la limpieza real de
 // duplicados que se quedan en 0 stock vive en Postgres (ver
 // supabase/migrations/0012_cleanup_zero_stock_duplicates.sql) y se llama
-// desde services/firestore/products.js y warehouse.js.
+// desde services/data/products.js y warehouse.js.
 // ─────────────────────────────────────────────────────────────────────────────
 import { formatMoney } from "./currency";
 

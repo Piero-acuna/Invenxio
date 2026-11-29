@@ -11,7 +11,7 @@ import { useState, useRef } from "react";
 import {
   Warehouse, X, Package, Search, RefreshCw, CheckCircle, AlertTriangle, Store, MapPin, Calendar, ScanBarcode,
 } from "lucide-react";
-import { addWarehouseMovement, sendWarehouseToInventory, addProduct } from "../../services/firestoreService";
+import { addWarehouseMovement, sendWarehouseToInventory, addProduct } from "../../services/dataService";
 import { generateBarcode } from "../../lib/barcode";
 import QuickStoreProductModal from "./QuickStoreProductModal";
 import { useAuth } from "../../contexts/AuthContext";

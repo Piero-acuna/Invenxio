@@ -97,7 +97,7 @@ export default function PaywallScreen({ isOwner, companyId, companyName, getIdTo
           if (!res.ok || !data.ok) throw new Error(data.error || "El cobro no se pudo confirmar.");
           setStatus("success");
           // No hace falta recargar nada: el listener de suscripción en
-          // InventorySystem.jsx detecta el cambio en Firestore (escrito por
+          // InventorySystem.jsx detecta el cambio en la base de datos (escrito por
           // el backend) y esta pantalla desaparece sola en cuanto llegue.
         } catch (e) {
           setStatus("error");

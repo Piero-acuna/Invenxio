@@ -10,7 +10,7 @@
 // Dashboard, que es la pantalla que más tiempo suele quedar abierta.
 //
 // Se re-consulta (con el mismo debounce de 300ms que usa
-// subscribeToCollection, ver services/firestore/shared.js) cada vez que
+// subscribeToCollection, ver services/data/shared.js) cada vez que
 // cambia algo en `transactions` para esta empresa, para que el resumen
 // se mantenga al día en tiempo real igual que antes.
 //
@@ -21,8 +21,8 @@
 // Inventario) siga funcionando normal.
 // ─────────────────────────────────────────────────────────────────────────────
 import { useState, useEffect } from "react";
-import { getDashboardTransactionsSummary, getProductSalesRanking } from "../services/firestore/transactions";
-import { supabase, uniqueChannelName, subscribeToChannel } from "../services/firestore/shared";
+import { getDashboardTransactionsSummary, getProductSalesRanking } from "../services/data/transactions";
+import { supabase, uniqueChannelName, subscribeToChannel } from "../services/data/shared";
 import { logError } from "../utils/logger";
 
 const EMPTY_SUMMARY = {
@@ -33,24 +33,27 @@ const EMPTY_SUMMARY = {
 };
 
 export function useDashboardTransactionsSummary(companyId) {
-  const [summary, setSummary] = useState(EMPTY_SUMMARY);
-  const [loading, setLoading] = useState(true);
+  // L-07: el resumen se guarda con la empresa a la que pertenece; "cargando" se DERIVA
+  // (no hay setState síncrono dentro del efecto). Las re-consultas por Realtime no
+  // vuelven a poner "cargando": solo cambia de empresa.
+  const [state, setState] = useState({ key: null, summary: EMPTY_SUMMARY });
+  const summary = companyId && state.key === companyId ? state.summary : EMPTY_SUMMARY;
+  const loading = !!companyId && state.key !== companyId;
 
   useEffect(() => {
-    if (!companyId) { setLoading(false); return; }
+    if (!companyId) return undefined;
     let cancelled = false;
-    setLoading(true);
 
     async function fetchSummary() {
+      let next;
       try {
         const data = await getDashboardTransactionsSummary(companyId);
-        if (!cancelled) setSummary({ ...EMPTY_SUMMARY, ...data });
+        next = { ...EMPTY_SUMMARY, ...data };
       } catch (err) {
         logError("[useDashboardTransactionsSummary]", err);
-        if (!cancelled) setSummary(EMPTY_SUMMARY);
-      } finally {
-        if (!cancelled) setLoading(false);
+        next = EMPTY_SUMMARY;
       }
+      if (!cancelled) setState({ key: companyId, summary: next });
     }
 
     fetchSummary();
@@ -95,20 +98,24 @@ export function useDashboardTransactionsSummary(companyId) {
  * y se devuelve `error` para que el panel lo muestre.
  */
 export function useProductSalesRanking(companyId, from, to, refreshKey) {
-  const [rows, setRows] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  // L-07: igual que arriba — resultado guardado con su consulta (empresa + rango) y
+  // "cargando" derivado. Cuando solo cambia `refreshKey` (entró una venta) se
+  // re-consulta en silencio, sin parpadeo de "cargando".
+  const queryKey = companyId ? `${companyId}|${from ?? ""}|${to ?? ""}` : null;
+  const [state, setState] = useState({ key: null, rows: [], error: false });
+  const current = queryKey !== null && state.key === queryKey;
+  const rows    = current ? state.rows : [];
+  const error   = current ? state.error : false;
+  const loading = queryKey !== null && !current;
 
   useEffect(() => {
-    if (!companyId) { setLoading(false); return; }
+    if (queryKey === null) return undefined;
     let cancelled = false;
-    setLoading(true);
     getProductSalesRanking(companyId, from, to)
-      .then(data => { if (!cancelled) { setRows(data); setError(false); } })
-      .catch(err => { logError("[useProductSalesRanking]", err); if (!cancelled) { setRows([]); setError(true); } })
-      .finally(() => { if (!cancelled) setLoading(false); });
+      .then(data => { if (!cancelled) setState({ key: queryKey, rows: data, error: false }); })
+      .catch(err => { logError("[useProductSalesRanking]", err); if (!cancelled) setState({ key: queryKey, rows: [], error: true }); });
     return () => { cancelled = true; };
-  }, [companyId, from, to, refreshKey]);
+  }, [companyId, from, to, refreshKey, queryKey]);
 
   return [rows, loading, error];
 }

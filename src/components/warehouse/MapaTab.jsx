@@ -9,7 +9,7 @@ import {
   Plus, X, Edit3, Trash2, Package, Search, RefreshCw, CheckCircle,
   MapPin, Warehouse,
 } from "lucide-react";
-import { addLocation, updateLocation, deleteLocation } from "../../services/firestoreService";
+import { addLocation, updateLocation, deleteLocation } from "../../services/dataService";
 import { logAndGetErrorMessage } from "../../utils/errors";
 import { EmptyState } from "../shared/StatusUI";
 import ConfirmDialog from "../shared/ConfirmDialog";
