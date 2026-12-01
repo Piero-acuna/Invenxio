@@ -271,7 +271,7 @@ test("alertas: una alerta que LANZA no rompe la respuesta al cliente (sigue sien
 // ── Planes Básico / Completo (0058) ─────────────────────────────────────────────────────────────
 const chargeOf = (id) => ({ status: 201, json: { id: "chr_test_1", amount: planAmountCents(id), currency_code: "PEN" } });
 
-test("plan Básico: el servidor cobra S/ 62.99, lo anota en el libro y activa con ese plan", async () => {
+test("plan Básico: el servidor cobra S/ 1.50, lo anota en el libro y activa con ese plan", async () => {
   const { res, admin, fetchFn } = await run({ fetchOpts: { charge: chargeOf("basico") } }, body({ plan: "basico" }));
   assert.equal(res.statusCode, 200);
   assert.equal(fetchFn.calls[0].body.amount, 150);

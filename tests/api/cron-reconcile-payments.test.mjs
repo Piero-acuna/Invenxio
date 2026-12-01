@@ -272,7 +272,7 @@ test("chargeVerdict", () => {
 });
 
 // ── Planes Básico / Completo (0058): el monto esperado depende del plan que el cliente eligió ─────────────
-test("pago del plan Básico: el cargo de S/ 62.99 es el correcto → se activa con ese plan y ese monto", async () => {
+test("pago del plan Básico: el cargo de S/ 1.50 es el correcto → se activa con ese plan y ese monto", async () => {
   const r = await run({ rows: [pay({ charge_id: "chr_1", tier: "basico", amount_cents: 150 })], routes: [[/GET .*\/charges\/chr_1/, { status: 200, json: okCharge({ amount: 150 }) }]] });
   assert.equal(r.res.body.applied, 1);
   assert.equal(r.applies[0].amountCents, 150);

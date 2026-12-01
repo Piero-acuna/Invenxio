@@ -18,7 +18,7 @@ export const PLANS = Object.freeze({
   basico: Object.freeze({
     id: "basico",
     name: "Básico",
-    amountSoles: 1.50, //62.99 soles / mes
+    amountSoles: 1.50, //1.50 soles / mes
     maxProducts: 200,
     warehouse: false,
     maxLocations: 0,
