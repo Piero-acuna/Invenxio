@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { CID, makeRes, makeReq } from "./helpers.mjs";
 
 const OWNER = CID;
-let created, inserted, limiterCalls, createUserResult, rpcCalls, rpcResult, deleted, employeeCount;
+let created, inserted, limiterCalls, createUserResult, rpcCalls, rpcResult, deleted, employeeCount, subTier;
 const admin = {
   from: (t) => {
     const q = { filters: {} };
@@ -12,7 +12,7 @@ const admin = {
     q.insert = async (row) => { inserted.push({ t, row }); return { error: null }; };
     q.maybeSingle = async () => (t === "users"
       ? { data: { role: "owner", company_id: OWNER, active: true }, error: null }
-      : { data: { status: "trial", trial_ends_at: new Date(Date.now() + 864e5).toISOString() }, error: null });
+      : { data: { status: "trial", trial_ends_at: new Date(Date.now() + 864e5).toISOString(), ...(subTier === undefined ? {} : { tier: subTier }) }, error: null });
     q.then = (res) => res(q.head ? { count: employeeCount, error: null } : { error: null });
     return q;
   },
@@ -25,7 +25,7 @@ const { default: handler } = await import("../../api/create-employee.js");
 
 const body = (o = {}) => ({ email: "pedro.rios@tienda.pe", password: "Tomate azul bajo la lluvia 77", name: "Pedro Ríos", companyId: OWNER, permissions: { ver_inventario: true }, ...o });
 async function call(b) { const res = makeRes(); await handler(makeReq(b), res); return res; }
-beforeEach(() => { created = []; inserted = []; limiterCalls = []; rpcCalls = []; deleted = []; employeeCount = 3; delete process.env.MAX_EMPLOYEES_PER_COMPANY; rpcResult = () => ({ data: null, error: null }); createUserResult = (a) => ({ data: { user: { id: "new-uid" } }, error: null }); });
+beforeEach(() => { created = []; inserted = []; limiterCalls = []; rpcCalls = []; deleted = []; employeeCount = 3; subTier = undefined; rpcResult = () => ({ data: null, error: null }); createUserResult = (a) => ({ data: { user: { id: "new-uid" } }, error: null }); });
 
 test("contraseña de 6 caracteres (lo que antes pasaba) → 400 y NO se crea la cuenta", async () => {
   const res = await call(body({ password: "123456" }));
@@ -87,24 +87,35 @@ test("error desconocido de Auth → mensaje GENÉRICO (antes se devolvía error.
   assert.ok(!JSON.stringify(res.body).includes("SECRETO"));
 });
 
-// ── L-05: tope de empleados ───────────────────────────────────────────────────
-test("L-05: con 50 empleados activos (tope por defecto) se rechaza con 409 y NO se crea la cuenta", async () => {
-  employeeCount = 50;
+// ── Planes (0058): empleados ACTIVOS permitidos por plan (L-05 reemplazado) ─────────────────────
+test("Completo: con 4 empleados activos (5 usuarios con el Dueño) se rechaza con 409 y NO se crea la cuenta", async () => {
+  subTier = "completo"; employeeCount = 4;
   const res = await call(body());
-  assert.equal(res.statusCode, 409); assert.match(res.body.error, /máximo de 50 empleados/);
+  assert.equal(res.statusCode, 409); assert.match(res.body.error, /plan Completo permite hasta 4 empleados activos \(5 usuarios contando al Dueño\)/);
   assert.equal(created.length, 0);
 });
 
-test("L-05: con 49 sí se puede crear el empleado número 50", async () => {
-  employeeCount = 49;
+test("Completo: con 3 sí se puede crear el empleado número 4", async () => {
+  subTier = "completo"; employeeCount = 3;
   assert.equal((await call(body())).statusCode, 200);
 });
 
-test("L-05: MAX_EMPLOYEES_PER_COMPANY cambia el tope (y nunca pasa de 200)", async () => {
-  process.env.MAX_EMPLOYEES_PER_COMPANY = "5"; employeeCount = 5;
-  assert.equal((await call(body())).statusCode, 409);
-  process.env.MAX_EMPLOYEES_PER_COMPANY = "100000"; employeeCount = 200;
+test("Básico: solo la cuenta Dueño → 403 sin crear nada, aunque no haya empleados", async () => {
+  subTier = "basico"; employeeCount = 0;
   const res = await call(body());
-  assert.equal(res.statusCode, 409); assert.match(res.body.error, /máximo de 200/);
-  delete process.env.MAX_EMPLOYEES_PER_COMPANY;
+  assert.equal(res.statusCode, 403); assert.match(res.body.error, /plan Básico es solo para la cuenta del Dueño/);
+  assert.equal(created.length, 0); assert.equal(inserted.length, 0);
 });
+
+test("suscripción sin plan o con un plan desconocido (clientes anteriores a los planes) = Completo", async () => {
+  employeeCount = 4;                                   // subTier sin definir
+  assert.equal((await call(body())).statusCode, 409);
+  subTier = "raro"; employeeCount = 3;
+  assert.equal((await call(body())).statusCode, 200);
+});
+
+test("el tope ya no depende de variables de entorno: MAX_EMPLOYEES_PER_COMPANY se ignora", async () => {
+  process.env.MAX_EMPLOYEES_PER_COMPANY = "100"; subTier = "completo"; employeeCount = 4;
+  try { assert.equal((await call(body())).statusCode, 409); } finally { delete process.env.MAX_EMPLOYEES_PER_COMPANY; }
+});
+

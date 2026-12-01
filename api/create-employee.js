@@ -27,6 +27,7 @@ import { supabaseAdmin, verifyBearerToken } from "./_supabaseAdmin.js";
 import { rateLimited } from "./_rateLimit.js";
 import { log } from "./_log.js";
 import { validatePassword, PASSWORD_HINT } from "../src/utils/passwordPolicy.js";
+import { planFor } from "../src/config/plans.js";
 
 const DEFAULT_PERMISSIONS = {
   ver_inventario: true, crear_productos: false, editar_productos: false,
@@ -106,7 +107,7 @@ export default async function handler(req, res) {
     // final de este control.
     const { data: subscription, error: subErr } = await admin
       .from("subscriptions")
-      .select("status, trial_ends_at, paid_until")
+      .select("status, trial_ends_at, paid_until, tier")
       .eq("company_id", companyId)
       .maybeSingle();
     if (subErr) throw subErr;
@@ -118,15 +119,19 @@ export default async function handler(req, res) {
       return res.status(403).json({ ok: false, error: "No puedes registrar empleados hasta renovar tu suscripción." });
     }
 
-    // L-05: tope de empleados ACTIVOS por empresa (50 por defecto; MAX_EMPLOYEES_PER_COMPANY lo cambia, máx. 200).
-    // El respaldo duro está en la base (0057, 200 en total): este chequeo da el mensaje claro.
-    const maxEmployees = Math.min(200, Math.max(1, Number(process.env.MAX_EMPLOYEES_PER_COMPANY) || 50));
+    // Empleados ACTIVOS permitidos por el plan (src/config/plans.js): Básico 0 (solo la cuenta Dueño), Completo 4.
+    // El respaldo duro está en la base (0058, enforce_max_employees): este chequeo da el mensaje claro antes de crear nada.
+    const plan = planFor(subscription?.tier);
+    const maxEmployees = plan.maxEmployees;
+    if (maxEmployees === 0) {
+      return res.status(403).json({ ok: false, error: `Tu plan ${plan.name} es solo para la cuenta del Dueño. Cambia al plan Completo para registrar empleados.` });
+    }
     const { count: activeEmployees, error: countErr } = await admin
       .from("users").select("id", { count: "exact", head: true })
       .eq("company_id", companyId).eq("role", "empleado").eq("active", true);
     if (countErr) throw countErr;
     if ((activeEmployees ?? 0) >= maxEmployees) {
-      return res.status(409).json({ ok: false, error: `Llegaste al máximo de ${maxEmployees} empleados activos por empresa. Desactiva a alguno o escríbenos para ampliar el límite.` });
+      return res.status(409).json({ ok: false, error: `Tu plan ${plan.name} permite hasta ${maxEmployees} empleados activos (${maxEmployees + 1} usuarios contando al Dueño). Desactiva a alguno para registrar otro.` });
     }
 
     // 1. Cuenta de Auth del empleado.

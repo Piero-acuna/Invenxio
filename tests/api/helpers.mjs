@@ -75,6 +75,10 @@ export function makeAdmin(o = {}) {
         }
         return r;
       }
+      if (name === "plan_change_blockers") {   // 0058: qué impide pasar a un plan (vacío = se puede)
+        if (o.blockersError) return { data: null, error: o.blockersError };
+        return { data: o.blockers ? o.blockers(args) : [], error: null };
+      }
       if (name === "grant_subscription_days") {
         return o.grant ? o.grant(args) : { data: { paid_until: "2030-02-01T00:00:00Z", plan: "cortesia" } };
       }

@@ -24,6 +24,7 @@ import {
 } from "./services/dataService";
 import RolePanelPage, { RolePanelButton, RoleBadge } from "./components/RolePanel";
 import { hasPermission, canSeeTab, TAB_DEFS } from "./config/permissions";
+import { planFor } from "./config/plans";
 import { useCollection } from "./hooks/useCollection";
 import { useWarehouseData } from "./hooks/useWarehouseData";
 import { getExpiryStatus, getExpiryBadgeClass } from "./utils/expiry";
@@ -53,12 +54,12 @@ const WarehouseModule  = lazy(() => import("./WarehouseModule"));
 // `storeProducts` y los 4 datos de almacén llegan ya cargados desde
 // InventorySystem.jsx (compartidos con SuppliersModule.jsx y
 // MovementsModule.jsx) — este wrapper ya no abre ninguna suscripción propia.
-function WarehouseModuleWrapper({ companyId, userName, canManage, storeProducts, locations, stock, movements, warehouseProducts, loadingWarehouse, expiryLots, canViewFinance, canCreateProduct }) {
+function WarehouseModuleWrapper({ companyId, userName, canManage, storeProducts, locations, stock, movements, warehouseProducts, loadingWarehouse, expiryLots, canViewFinance, canCreateProduct, plan }) {
   return (
     <WarehouseModule
       companyId={companyId} userName={userName} storeProducts={storeProducts} canManage={canManage}
       locations={locations} stock={stock} movements={movements} warehouseProducts={warehouseProducts} loading={loadingWarehouse}
-      expiryLots={expiryLots} canViewFinance={canViewFinance} canCreateProduct={canCreateProduct}
+      expiryLots={expiryLots} canViewFinance={canViewFinance} canCreateProduct={canCreateProduct} plan={plan}
     />
   );
 }
@@ -79,9 +80,27 @@ export default function InventoryApp() {
   const isOwner   = userProfile?.role === "owner";
   const canManage = isOwner; // solo el Dueño registra/gestiona empleados
 
+  // M-07: fallos de carga en curso de las suscripciones de empresa/plan (se reintentan solas).
+  const [loadErrors, setLoadErrors] = useState({});
+
+  // ── Estado de prueba gratis / pago ──────────────────────────────────────
+  // `subscription === undefined` = todavía cargando. `null` = no existe el
+  // documento (no debería pasar en una empresa creada normalmente, pero si
+  // pasa, se trata como bloqueado — mejor fallar cerrado que dejar pasar).
+  const [subscription, setSubscription] = useState(undefined);
+  useEffect(() => {
+    if (!companyId) return;
+    return subscribeToSubscription(companyId, setSubscription,
+      (err) => setLoadErrors(prev => (!!prev.subscription === !!err ? prev : { ...prev, subscription: !!err })));
+  }, [companyId]);
+
+  // Plan contratado (Básico / Completo): define límites y funciones. El servidor los hace cumplir (0058); aquí solo se
+  // muestran o se ocultan. Mientras la suscripción carga (o si no trae plan) vale el plan por defecto, como en la base.
+  const plan = planFor(subscription?.tier);
+
   // ── Permisos del usuario actual: definen qué pestañas y botones ve ────────
   const visibleTabs = ["dashboard", "inventory", "movements", "warehouse", "suppliers"]
-    .filter(id => canSeeTab(userProfile, id))
+    .filter(id => canSeeTab(userProfile, id) && (id !== "warehouse" || plan.warehouse))
     .map(id => ({ id, ...TAB_DEFS[id] }));
 
   const perms = {
@@ -90,8 +109,9 @@ export default function InventoryApp() {
     editarProductos:      hasPermission(userProfile, "editar_productos"),
     registrarVentas:      hasPermission(userProfile, "registrar_ventas"),
     registrarCompras:     hasPermission(userProfile, "registrar_compras"),
-    verAlmacen:           hasPermission(userProfile, "ver_almacen"),
-    gestionarAlmacen:     hasPermission(userProfile, "gestionar_almacen"),
+    // El Almacén solo existe en el plan Completo: sin él no hay permiso que valga.
+    verAlmacen:           plan.warehouse && hasPermission(userProfile, "ver_almacen"),
+    gestionarAlmacen:     plan.warehouse && hasPermission(userProfile, "gestionar_almacen"),
     verProveedores:       hasPermission(userProfile, "ver_proveedores"),
     gestionarProveedores: hasPermission(userProfile, "gestionar_proveedores"),
     verMetricas:          hasPermission(userProfile, "ver_metricas_financieras"),
@@ -159,9 +179,6 @@ export default function InventoryApp() {
     }
   }
 
-  // M-07: fallos de carga en curso de las suscripciones de empresa/plan (se reintentan solas).
-  const [loadErrors, setLoadErrors] = useState({});
-
   // ── Datos de Facturación de la empresa (Razón Social, RUC, etc.) ──────────
   const [billing, setBilling] = useState(null);
   useEffect(() => {
@@ -180,17 +197,6 @@ export default function InventoryApp() {
       throw err;
     }
   }
-
-  // ── Estado de prueba gratis / pago ──────────────────────────────────────
-  // `subscription === undefined` = todavía cargando. `null` = no existe el
-  // documento (no debería pasar en una empresa creada normalmente, pero si
-  // pasa, se trata como bloqueado — mejor fallar cerrado que dejar pasar).
-  const [subscription, setSubscription] = useState(undefined);
-  useEffect(() => {
-    if (!companyId) return;
-    return subscribeToSubscription(companyId, setSubscription,
-      (err) => setLoadErrors(prev => (!!prev.subscription === !!err ? prev : { ...prev, subscription: !!err })));
-  }, [companyId]);
 
   const subLoading = !!companyId && subscription === undefined;
   // El linter del proyecto marca Date.now() como "función impura" en el
@@ -251,7 +257,8 @@ export default function InventoryApp() {
     });
     return seen.size;
   }, [expiryLots]);
-  const alertCount = lowStock + expiringCount;
+  // Plan Básico: solo alertas de stock bajo y agotados (sin vencimientos).
+  const alertCount = lowStock + (plan.smartAlerts ? expiringCount : 0);
   const [showAlerts, setShowAlerts] = useState(false);
   // El Panel es una vista completa (no un modal): mientras está abierto se oculta el módulo activo
   // —sin desmontarlo, para conservar su estado— y el botón del navbar pasa a "← Volver".
@@ -280,6 +287,7 @@ export default function InventoryApp() {
   // del más vencido/próximo a vencer al que menos urge.
   const expiringItems = useMemo(() => {
     const items = [];
+    if (!plan.smartAlerts) return items;
     expiryLots.forEach(lot => {
       const { status, days } = getExpiryStatus(lot.expiryDate);
       if (status !== "expired" && status !== "soon") return;
@@ -288,7 +296,7 @@ export default function InventoryApp() {
       items.push({ id: lot.id, name, catalog: lot.catalog, expiryDate: lot.expiryDate, status, days });
     });
     return items.sort((a, b) => new Date(`${a.expiryDate}T12:00:00`) - new Date(`${b.expiryDate}T12:00:00`));
-  }, [expiryLots, productNameById, warehouseProductNameById]);
+  }, [expiryLots, productNameById, warehouseProductNameById, plan.smartAlerts]);
 
   const lowStockItems = useMemo(() => products.filter(p => p.status !== "En Stock"), [products]);
 
@@ -333,7 +341,7 @@ export default function InventoryApp() {
                 <div className="relative">
                   <button
                     onClick={() => setShowAlerts(v => !v)}
-                    title={`${lowStock} de stock bajo/agotado · ${expiringCount} por vencer o vencidos`}
+                    title={plan.smartAlerts ? `${lowStock} de stock bajo/agotado · ${expiringCount} por vencer o vencidos` : `${lowStock} de stock bajo/agotado`}
                     className="flex items-center gap-1 sm:gap-1.5 text-xs text-amber-400 bg-amber-500/10 border border-amber-500/30 px-2 sm:px-3 py-1.5 rounded-lg hover:bg-amber-500/20 transition-colors"
                   >
                     <AlertTriangle size={11} />
@@ -412,6 +420,7 @@ export default function InventoryApp() {
             companyName={companyName}
             getIdToken={() => currentUser.getIdToken()}
             reason={blockReason}
+            currentTier={subscription?.tier}
           />
         ) : (
           <>
@@ -429,6 +438,7 @@ export default function InventoryApp() {
                 onSaveBilling={handleSaveBilling}
                 companyCurrency={companyCurrency}
                 subscription={subscription}
+                plan={plan}
                 isBlocked={isBlocked}
                 trialDaysLeft={trialDaysLeft}
                 companyId={companyId}
@@ -468,7 +478,7 @@ export default function InventoryApp() {
               <Suspense fallback={<ModuleLoader />}>
                 {activeTab === "dashboard" && (
                   <DashboardModule companyId={companyId} userName={userName} companyName={companyName}
-                    perms={perms} onNavigate={setActiveTab}
+                    perms={perms} onNavigate={setActiveTab} plan={plan}
                     products={products} loadingProducts={loadingProducts}
                     suppliers={suppliers} loadingSuppliers={loadingSuppliers}
                     supplierSales={supplierSales} loadingSupplierSales={loadingSupplierSales}
@@ -479,7 +489,7 @@ export default function InventoryApp() {
                   <InventoryModule companyId={companyId} userName={userName}
                     canCreate={perms.crearProductos} canEdit={perms.editarProductos}
                     canDelete={perms.eliminarRegistros} canViewFinance={perms.verMetricas}
-                    canManageWarehouse={perms.gestionarAlmacen}
+                    canManageWarehouse={perms.gestionarAlmacen} plan={plan}
                     products={products} loadingProducts={loadingProducts}
                     suppliers={suppliers} locations={locations} warehouseProducts={warehouseProducts}
                     expiryLots={expiryLots} />
@@ -494,7 +504,7 @@ export default function InventoryApp() {
                 )}
                 {activeTab === "warehouse" && (
                   <WarehouseModuleWrapper companyId={companyId} userName={userName}
-                    canManage={perms.gestionarAlmacen}
+                    canManage={perms.gestionarAlmacen} plan={plan}
                     storeProducts={products}
                     locations={locations} stock={stock} movements={movements}
                     warehouseProducts={warehouseProducts} loadingWarehouse={loadingWarehouse}

@@ -28,7 +28,7 @@ import { formatMoney } from "./utils/currency";
 // independiente a exactamente los mismos datos de almacén).
 export default function WarehouseModule({
   companyId, userName, storeProducts = [], canManage,
-  locations, stock, movements, warehouseProducts, loading, expiryLots = [], canViewFinance = false, canCreateProduct = false,
+  locations, stock, movements, warehouseProducts, loading, expiryLots = [], canViewFinance = false, canCreateProduct = false, plan = null,
 }) {
   const { companyCurrency } = useAuth();
   const currencySymbol = companyCurrency.currencySymbol;
@@ -131,7 +131,7 @@ export default function WarehouseModule({
       {wTab === "mapa" && (
         <MapaTab
           locations={locations} stockByLocation={stockByLocation} stockByProduct={stockByProduct}
-          warehouseProducts={warehouseProducts} canManage={canManage} companyId={companyId}
+          warehouseProducts={warehouseProducts} canManage={canManage} companyId={companyId} plan={plan}
         />
       )}
       {wTab === "productos" && canManage && (

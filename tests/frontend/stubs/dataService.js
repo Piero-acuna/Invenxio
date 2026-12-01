@@ -36,3 +36,6 @@ export const adjustProductStock = imp("adjustProductStock");
 export const addWarehouseProduct = imp("addWarehouseProduct", "new-wh-id");
 export const recordWarehousePurchase = imp("recordWarehousePurchase");
 export const addExpiryLot = imp("addExpiryLot");
+
+export const deleteProduct = async () => {};
+export const subscribeToProductHistory = (_cid, _pid, cb) => { cb([]); return () => {}; };

@@ -30,7 +30,8 @@ import { supabaseAdmin, verifyBearerToken } from "./_supabaseAdmin.js";
 import { rateLimited } from "./_rateLimit.js";
 import { applyPayment } from "./_billing.js";
 import { log as structuredLog, notifyCritical } from "./_log.js";
-import { PLAN_AMOUNT_CENTS, PLAN_DAYS } from "../src/config/pricing.js";
+import { PLAN_DAYS } from "../src/config/pricing.js";
+import { DEFAULT_PLAN_ID, isPlanId, planFor, planAmountCents } from "../src/config/plans.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CULQI_CHARGES_URL = "https://api.culqi.com/v2/charges";
@@ -131,10 +132,17 @@ export function createHandler(overrides = {}) {
 
     if (await d.limit(req, res, { maxHits: 5, windowMs: 60_000, keyPrefix: "culqi-charge:user", identity: caller.id, failOpen: false })) return;
 
-    const { token, companyId } = req.body || {};
+    const { token, companyId, plan: rawPlan } = req.body || {};
     if (typeof token !== "string" || !token.trim() || token.length > 200 || typeof companyId !== "string" || !UUID_RE.test(companyId)) {
       return res.status(400).json({ ok: false, error: "Faltan datos del pago." });
     }
+    // Plan elegido: el MONTO sale de aquí (servidor), nunca del cliente. Sin `plan` (clientes antiguos) = plan por defecto.
+    if (rawPlan != null && !isPlanId(rawPlan)) {
+      return res.status(400).json({ ok: false, error: "El plan elegido no es válido." });
+    }
+    const planId = rawPlan ?? DEFAULT_PLAN_ID;
+    const plan = planFor(planId);
+    const amountCents = planAmountCents(planId);
     // companyId == uid del Dueño fundador (create_company): solo el Dueño paga SU empresa.
     if (caller.id !== companyId) {
       return res.status(403).json({ ok: false, error: "No puedes pagar la suscripción de otra empresa." });
@@ -160,6 +168,21 @@ export function createHandler(overrides = {}) {
       });
     }
 
+    // 2b. Cambio de plan: ¿la empresa cumple los límites del plan elegido? Se comprueba ANTES de cobrar (cobrar y luego
+    // reembolsar es lo peor que se le puede hacer a un cliente). Si el plan elegido es el que ya tiene, no se evalúa nada.
+    const { data: blockers, error: blockersErr } = await admin.rpc("plan_change_blockers", { p_company: companyId, p_tier: planId });
+    if (blockersErr) {
+      d.log.error("culqi-charge: no se pudo comprobar el cambio de plan", blockersErr?.message || blockersErr);
+      return res.status(503).json({ ok: false, error: "No pudimos iniciar el pago. No se realizó ningún cobro. Intenta de nuevo en unos minutos." });
+    }
+    if (Array.isArray(blockers) && blockers.length > 0) {
+      return res.status(409).json({
+        ok: false,
+        blockers,
+        error: `Todavía no puedes cambiar al plan ${plan.name}: ${blockers.map((b) => b.message).join(" ")} No se realizó ningún cobro.`,
+      });
+    }
+
     // 3. Libro de pagos: 'pending' ANTES de cobrar -------------------------------
     const { data: pay, error: payErr } = await admin
       .from("subscription_payments")
@@ -167,9 +190,10 @@ export function createHandler(overrides = {}) {
         company_id: companyId,
         gateway: "culqi",
         token_id: token,
-        amount_cents: PLAN_AMOUNT_CENTS,
+        amount_cents: amountCents,
         currency_code: "PEN",
         status: "pending",
+        tier: planId,
       })
       .select("id")
       .single();
@@ -187,12 +211,12 @@ export function createHandler(overrides = {}) {
     let culqi;
     try {
       culqi = await culqiPost(CULQI_CHARGES_URL, {
-        amount: PLAN_AMOUNT_CENTS,
+        amount: amountCents,
         currency_code: "PEN",
         email: caller.email || "sin-email@invenxio.app",
         source_id: token,
-        description: "Suscripción mensual Invenxio",
-        metadata: { companyId, paymentId },
+        description: `Suscripción mensual Invenxio — plan ${plan.name}`,
+        metadata: { companyId, paymentId, plan: planId },
       });
     } catch (err) {
       // Timeout / red: Culqi pudo haber cobrado. No se activa ni se reembolsa a ciegas.
@@ -228,7 +252,7 @@ export function createHandler(overrides = {}) {
     const charge = culqi.json || {};
     const chargeId = charge.id ? String(charge.id) : null;
     // Se compara monto/moneda solo si Culqi los devuelve (no se asume el esquema).
-    const amountMismatch = charge.amount !== undefined && Number(charge.amount) !== PLAN_AMOUNT_CENTS;
+    const amountMismatch = charge.amount !== undefined && Number(charge.amount) !== amountCents;
     const currencyMismatch = charge.currency_code !== undefined && charge.currency_code !== "PEN";
 
     // 5. Activar (con reintentos; apply es idempotente) --------------------------
@@ -245,10 +269,11 @@ export function createHandler(overrides = {}) {
             companyId,
             gateway: "culqi",
             chargeId,
-            amountCents: PLAN_AMOUNT_CENTS,
+            amountCents,
             currency: "PEN",
             days: PLAN_DAYS,
             paymentId,
+            tier: planId,
           });
           break;
         } catch (err) {
@@ -283,7 +308,7 @@ export function createHandler(overrides = {}) {
     let refunded = false;
     try {
       const refund = await culqiPost(CULQI_REFUNDS_URL, {
-        amount: PLAN_AMOUNT_CENTS,
+        amount: amountCents,
         charge_id: chargeId,
         reason: "solicitud_comprador",
       });

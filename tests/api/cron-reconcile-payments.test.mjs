@@ -270,3 +270,33 @@ test("chargeVerdict", () => {
   assert.equal(chargeVerdict({}), null);
   assert.equal(chargeVerdict(null), null);
 });
+
+// ── Planes Básico / Completo (0058): el monto esperado depende del plan que el cliente eligió ─────────────
+test("pago del plan Básico: el cargo de S/ 62.99 es el correcto → se activa con ese plan y ese monto", async () => {
+  const r = await run({ rows: [pay({ charge_id: "chr_1", tier: "basico", amount_cents: 6299 })], routes: [[/GET .*\/charges\/chr_1/, { status: 200, json: okCharge({ amount: 6299 }) }]] });
+  assert.equal(r.res.body.applied, 1);
+  assert.equal(r.applies[0].amountCents, 6299);
+  assert.equal(r.applies[0].tier, "basico");
+});
+
+test("pago del plan Básico cuyo cargo salió de S/ 75.99 (otro plan) → se reembolsa, nunca se activa", async () => {
+  const r = await run({
+    rows: [pay({ charge_id: "chr_1", tier: "basico", amount_cents: 6299 })],
+    routes: [[/GET .*\/charges\/chr_1/, { status: 200, json: okCharge({ amount: 7599 }) }], [/POST .*\/refunds/, { status: 201, json: {} }]],
+  });
+  assert.equal(r.applies.length, 0);
+  assert.equal(r.admin.st.updates[0].status, "refunded");
+});
+
+test("pagos anteriores a los planes (sin tier) siguen conciliándose como Completo (S/ 75.99)", async () => {
+  const r = await run({ rows: [pay({ charge_id: "chr_1", tier: null })], routes: [[/GET .*\/charges\/chr_1/, { status: 200, json: okCharge({ amount: 7599 }) }]] });
+  assert.equal(r.res.body.applied, 1);
+  assert.equal(r.applies[0].tier, null, "la base usa el plan guardado en el cobro o el de la empresa");
+  assert.equal(r.applies[0].amountCents, 7599);
+});
+
+test("la búsqueda de un cargo sin id filtra por el monto del plan elegido", async () => {
+  const r = await run({ rows: [pay({ tier: "basico", amount_cents: null })], routes: [[/GET .*\/charges\?/, { status: 200, json: { data: [] } }]] });
+  const url = new URL(r.culqi.calls[0].key.split(" ")[1]);
+  assert.equal(url.searchParams.get("amount"), "6299");
+});

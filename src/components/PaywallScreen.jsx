@@ -18,7 +18,8 @@ import { useState, useEffect, useRef } from "react";
 import { Lock, CreditCard, Loader2, AlertCircle, CheckCircle2 } from "lucide-react";
 import { logAndGetErrorMessage, parseJsonResponse } from "../utils/errors";
 
-import { PLAN_AMOUNT_SOLES, PLAN_AMOUNT_CENTS } from "../config/pricing";
+import { PLANS, DEFAULT_PLAN_ID, isPlanId, planAmountCents } from "../config/plans";
+import PlanPicker from "./PlanPicker";
 
 const CULQI_SCRIPT_URL = "https://checkout.culqi.com/js/v4";
 
@@ -35,10 +36,13 @@ function loadCulqiScript() {
   });
 }
 
-export default function PaywallScreen({ isOwner, companyId, companyName, getIdToken, reason, embedded = false }) {
+export default function PaywallScreen({ isOwner, companyId, companyName, getIdToken, reason, embedded = false, currentTier = null }) {
   const [status, setStatus] = useState("idle"); // idle | loading-widget | charging | error | success
   const [errorMsg, setErrorMsg] = useState("");
   const callbackRef = useRef(null);
+  // Plan elegido: por defecto el que ya tiene la empresa. El monto lo decide el servidor a partir de este id.
+  const [planId, setPlanId] = useState(isPlanId(currentTier) ? currentTier : DEFAULT_PLAN_ID);
+  const plan = PLANS[planId];
 
   // Culqi Checkout llama a una función global window.culqi() cuando el
   // usuario termina de llenar el formulario de tarjeta — la registramos acá
@@ -71,7 +75,7 @@ export default function PaywallScreen({ isOwner, companyId, companyName, getIdTo
       window.Culqi.settings({
         title: companyName || "Invenxio",
         currency: "PEN",
-        amount: PLAN_AMOUNT_CENTS,
+        amount: planAmountCents(planId),
       });
       window.Culqi.options({
         lang: "auto",
@@ -91,7 +95,7 @@ export default function PaywallScreen({ isOwner, companyId, companyName, getIdTo
           const res = await fetch("/api/culqi-charge", {
             method: "POST",
             headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
-            body: JSON.stringify({ token, companyId }),
+            body: JSON.stringify({ token, companyId, plan: planId }),
           });
           const data = await parseJsonResponse(res);
           if (!res.ok || !data.ok) throw new Error(data.error || "El cobro no se pudo confirmar.");
@@ -126,6 +130,11 @@ export default function PaywallScreen({ isOwner, companyId, companyName, getIdTo
     }
     return (
       <div className="w-full">
+        {status !== "success" && status !== "charging" && (
+          <div className="mb-3">
+            <PlanPicker value={planId} onChange={setPlanId} currentTier={currentTier} compact disabled={status === "loading-widget"} />
+          </div>
+        )}
         {status === "success" || status === "charging" ? (
           <div className="flex items-center gap-2 text-emerald-400 text-xs font-semibold py-1.5">
             {status === "charging" ? <Loader2 size={14} className="animate-spin flex-shrink-0" /> : <CheckCircle2 size={14} className="flex-shrink-0" />}
@@ -141,7 +150,7 @@ export default function PaywallScreen({ isOwner, companyId, companyName, getIdTo
               ? <Loader2 size={14} className="animate-spin flex-shrink-0" />
               : <CreditCard size={14} className="flex-shrink-0" />}
             <span className="truncate">
-              {`Pagar S/ ${PLAN_AMOUNT_SOLES.toFixed(2)} / mes`}
+              {`Pagar S/ ${plan.amountSoles.toFixed(2)} / mes — Plan ${plan.name}`}
             </span>
           </button>
         )}
@@ -168,12 +177,17 @@ export default function PaywallScreen({ isOwner, companyId, companyName, getIdTo
       </h2>
       <p className="text-sm text-slate-400 max-w-sm mb-6">
         {isOwner
-          ? "Para seguir usando Invenxio, activa tu plan mensual. Tus datos siguen guardados y seguros — no se pierde nada."
+          ? "Para seguir usando Invenxio, elige y activa tu plan mensual. Tus datos siguen guardados y seguros — no se pierde nada."
           : "Pídele al Dueño de tu empresa que renueve la suscripción para poder seguir trabajando aquí."}
       </p>
 
       {isOwner && (
         <>
+          {status !== "success" && status !== "charging" && (
+            <div className="mb-5 w-full flex justify-center">
+              <PlanPicker value={planId} onChange={setPlanId} currentTier={currentTier} disabled={status === "loading-widget"} />
+            </div>
+          )}
           {status === "success" || status === "charging" ? (
             <div className="flex items-center gap-2 text-emerald-400 text-sm font-semibold">
               {status === "charging" ? <Loader2 size={18} className="animate-spin" /> : <CheckCircle2 size={18} />}
@@ -188,7 +202,7 @@ export default function PaywallScreen({ isOwner, companyId, companyName, getIdTo
               {status === "loading-widget"
                 ? <Loader2 size={16} className="animate-spin" />
                 : <CreditCard size={16} />}
-              {`Pagar S/ ${PLAN_AMOUNT_SOLES.toFixed(2)} / mes`}
+              {`Pagar S/ ${plan.amountSoles.toFixed(2)} / mes — Plan ${plan.name}`}
             </button>
           )}
           {errorMsg && (

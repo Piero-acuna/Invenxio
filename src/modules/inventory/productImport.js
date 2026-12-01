@@ -113,7 +113,20 @@ export const WAREHOUSE_IMPORT_EXAMPLE = [
 // porque necesita ver el conjunto completo para: continuar la numeración
 // automática de SKU sin repetir dentro del mismo archivo, y detectar SKUs
 // duplicados contra el inventario actual Y entre filas del propio Excel.
-export function parseProductImportRows(rawRows, { products, nextSku }) {
+export function parseProductImportRows(rawRows, { products, nextSku, maxNew = null }) {
+  const rows = parseProductRows(rawRows, { products, nextSku });
+  if (maxNew == null) return rows;
+  // Plan Básico: tope de productos en tienda. Solo entran las primeras filas válidas que quepan; el resto se
+  // reporta como error (la base de datos lo rechazaría igual: este aviso evita llegar a ese error fila por fila).
+  let room = Math.max(0, maxNew);
+  return rows.map((r) => {
+    if (!r.ok) return r;
+    if (room > 0) { room -= 1; return r; }
+    return { ok: false, label: r.label, error: "Tu plan Básico llegó al límite de productos en tienda. Pasa al plan Completo para agregar más." };
+  });
+}
+
+function parseProductRows(rawRows, { products, nextSku }) {
   const existingSkus = new Set(products.map(p => (p.sku || "").trim().toLowerCase()).filter(Boolean));
   let autoSkuCounter = parseInt(nextSku, 10);
   const usedInBatch = new Set();

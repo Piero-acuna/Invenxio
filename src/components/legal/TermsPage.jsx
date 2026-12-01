@@ -1,7 +1,8 @@
 // /terminos — Términos y Condiciones del servicio
 import LegalLayout, { H2, P, UL, A, ProviderData } from "./LegalLayout";
 import { LEGAL } from "../../config/legal";
-import { PLAN_AMOUNT_SOLES, PLAN_DAYS } from "../../config/pricing";
+import { PLAN_DAYS } from "../../config/pricing";
+import { PLANS, PLAN_IDS, planFeatureLines } from "../../config/plans";
 
 export default function TermsPage() {
   return (
@@ -42,7 +43,17 @@ export default function TermsPage() {
       <H2>5. Plan, precios y pagos</H2>
       <UL>
         <li>El plan es mensual y cada pago otorga {PLAN_DAYS} días de acceso. Si pagas antes de que venza tu plan, los {PLAN_DAYS} días se suman a los que te queden.</li>
-        <li>Precio vigente: <strong>S/ {PLAN_AMOUNT_SOLES.toFixed(2)}</strong> al mes (pago con tarjeta o Yape mediante Culqi). El servicio se ofrece a empresas registradas en Perú. El monto exacto se muestra en la pantalla de pago antes de confirmar.</li>
+        <li>
+          Planes vigentes (pago mensual con tarjeta o Yape mediante Culqi; el servicio se ofrece a empresas registradas en Perú):
+          <ul className="list-disc pl-5 mt-1">
+            {PLAN_IDS.map((id) => (
+              <li key={id}>
+                <strong>Plan {PLANS[id].name}: S/ {PLANS[id].amountSoles.toFixed(2)}</strong> al mes — {planFeatureLines(id).join("; ").toLowerCase()}.
+              </li>
+            ))}
+          </ul>
+          El monto exacto se muestra en la pantalla de pago antes de confirmar. Cambiar de plan aplica de inmediato; para pasar al plan Básico debes estar dentro de sus límites.
+        </li>
         <li><strong>No hay cargos recurrentes automáticos:</strong> cada pago lo inicias tú. Si no pagas, el plan simplemente vence.</li>
         <li>Los datos de tu tarjeta los procesa directamente la pasarela de pago (Culqi). {LEGAL.brand} no almacena números de tarjeta ni códigos de seguridad.</li>
         <li>Podemos modificar los precios. El cambio aplica a los pagos posteriores a su publicación y nunca a un periodo ya pagado.</li>

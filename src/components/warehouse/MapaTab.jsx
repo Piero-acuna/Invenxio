@@ -16,9 +16,13 @@ import ConfirmDialog from "../shared/ConfirmDialog";
 import { LOCATION_TYPES } from "./constants";
 import { useAuth } from "../../contexts/AuthContext";
 import { formatMoney } from "../../utils/currency";
+import { planFor } from "../../config/plans";
 
-export default function MapaTab({ locations, stockByLocation, stockByProduct, warehouseProducts, canManage, companyId }) {
+export default function MapaTab({ locations, stockByLocation, stockByProduct, warehouseProducts, canManage, companyId, plan = null }) {
   const { companyCurrency } = useAuth();
+  // Tope de ubicaciones del plan. Quien ya tiene más conserva las suyas (puede editarlas) pero no crea nuevas.
+  const maxLocations = (plan || planFor()).maxLocations;
+  const locationLimitReached = locations.length >= maxLocations;
   const currencySymbol = companyCurrency.currencySymbol;
   const [showLocForm,  setShowLocForm]  = useState(false);
   const [editLoc,      setEditLoc]      = useState(null);
@@ -110,12 +114,20 @@ export default function MapaTab({ locations, stockByLocation, stockByProduct, wa
             className={`p-1.5 rounded ${view === "productos" ? "bg-amber-500 text-slate-900" : "text-slate-400 hover:text-slate-200"}`}><Package size={13}/></button>
         </div>
         {canManage && (
-          <button onClick={() => { setShowLocForm(true); setEditLoc(null); setLocForm({ name: "", type: "Zona", code: "", description: "" }); }}
-            className="flex items-center gap-1.5 px-3 py-2 bg-amber-500 hover:bg-amber-400 text-slate-900 font-semibold text-xs rounded-lg transition-colors">
+          <button disabled={locationLimitReached}
+            title={locationLimitReached ? `Tu plan permite hasta ${maxLocations} ubicaciones` : undefined}
+            onClick={() => { setShowLocForm(true); setEditLoc(null); setLocForm({ name: "", type: "Zona", code: "", description: "" }); }}
+            className="flex items-center gap-1.5 px-3 py-2 bg-amber-500 hover:bg-amber-400 text-slate-900 font-semibold text-xs rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
             <Plus size={13} /> Nueva Ubicación
           </button>
         )}
       </div>
+
+      {canManage && locationLimitReached && (
+        <p role="note" data-testid="location-limit-note" className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-2">
+          Tu plan incluye hasta {maxLocations} ubicaciones de almacén y ya usas {locations.length}. Puedes editar las existentes.
+        </p>
+      )}
 
       {/* Formulario nueva/editar ubicación */}
       {showLocForm && canManage && (

@@ -39,6 +39,7 @@ import {
 } from "../utils/packaging";
 import PresentationsEditor from "../components/inventory/PresentationsEditor";
 import useBarcodeAutofill from "../hooks/useBarcodeAutofill";
+import { planFor } from "../config/plans";
 
 // ══════════════════════════════════════════════════════════════════════════════
 // MODULE 1 — INVENTORY
@@ -46,9 +47,14 @@ import useBarcodeAutofill from "../hooks/useBarcodeAutofill";
 const InventoryModule = ({
   companyId, userName, canCreate, canEdit, canDelete, canViewFinance, canManageWarehouse,
   products, loadingProducts: loadingP, locations = [], warehouseProducts = [],
-  expiryLots = [],
+  expiryLots = [], plan = null,
 }) => {
   const { companyCurrency } = useAuth();
+  // Tope de productos en tienda del plan (null = ilimitado). Los clientes que ya lo superan conservan sus datos
+  // pero no pueden agregar más; la base de datos lo hace cumplir (0058), esto solo avisa antes.
+  const maxProducts = (plan || planFor()).maxProducts;
+  const productsRoom = maxProducts == null ? null : Math.max(0, maxProducts - products.length);
+  const productLimitReached = productsRoom === 0;
   const currencySymbol = companyCurrency.currencySymbol;
   // "products" y "suppliers" YA NO se suscriben acá — llegan como prop
   // desde InventorySystem.jsx (compartidos también con el Dashboard), en
@@ -298,6 +304,7 @@ const InventoryModule = ({
 
   const handleAddProduct = async () => {
     if (!newProd.name) return;
+    if (newProd.destino !== "almacen" && productLimitReached) { setSaveError("Llegaste al límite de productos de tu plan. Pasa al plan Completo para agregar más."); return; }
     if (newProd.destino === "almacen") {
       // ── Producto nuevo → SOLO Almacén (catálogo independiente) ────────
       // Jerarquía de 3 niveles: Caja → Packs → Unidades. El Dueño indica
@@ -589,6 +596,14 @@ const InventoryModule = ({
         ))}
       </div>
 
+      {maxProducts != null && canCreate && (products.length >= maxProducts - 20) && (
+        <p role="note" data-testid="product-limit-note" className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-2">
+          {productLimitReached
+            ? `Llegaste al límite de tu plan: ${products.length} de ${maxProducts} productos en tienda. Tus productos siguen intactos; para agregar más pasa al plan Completo (Panel → Mis Datos → Suscripción).`
+            : `Tu plan permite ${maxProducts} productos en tienda: te quedan ${productsRoom}.`}
+        </p>
+      )}
+
       {/* Controls */}
       <div className="flex flex-wrap gap-3 items-center">
         <div className="relative flex-1 min-w-56">
@@ -617,7 +632,9 @@ const InventoryModule = ({
               </button>
             )}
             <button onClick={() => { setShowNewProd(true); setSaveError(""); newBarcodes.clearNotice(); setNewProd(p => ({ ...p, destino: "inventario", sku: nextSku })); }}
-              className="flex items-center gap-2 px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-900 font-bold text-sm rounded-lg transition-colors">
+              disabled={productLimitReached}
+              title={productLimitReached ? "Llegaste al límite de productos de tu plan" : undefined}
+              className="flex items-center gap-2 px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-900 font-bold text-sm rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
               <Plus size={15} /> Producto
             </button>
           </>
@@ -1526,7 +1543,7 @@ const InventoryModule = ({
         templateFilename="Invenxio_Plantilla_Productos"
         templateHeaders={PRODUCT_IMPORT_HEADERS}
         templateExample={PRODUCT_IMPORT_EXAMPLE}
-        parseRows={(rows) => parseProductImportRows(rows, { products, nextSku })}
+        parseRows={(rows) => parseProductImportRows(rows, { products, nextSku, maxNew: productsRoom })}
         onImportRow={(values) => importInventoryRow(companyId, userName, values)}
         itemNoun="productos"
       />

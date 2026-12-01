@@ -94,6 +94,6 @@ test("Panel → Soporte: muestra los 3 contactos con enlaces correctos", () => {
   const hrefs = [...document.querySelectorAll("a")].map(a => a.getAttribute("href"));
   assert.ok(hrefs.some(h => h.startsWith("https://wa.me/51938431397")));
   assert.ok(hrefs.includes("mailto:acunaalesx29@gmail.com?subject=Soporte%20Invenxio"));
-  assert.ok(hrefs.includes("https://instagram.com/piero_acu18"));
-  assert.ok(screen.getByText("@piero_acu18")); assert.ok(screen.getByText("acunaalesx29@gmail.com"));
+  assert.ok(hrefs.includes("https://instagram.com/pio_cu18"));
+  assert.ok(screen.getByText("@pio_cu18")); assert.ok(screen.getByText("acunaalesx29@gmail.com"));
 });

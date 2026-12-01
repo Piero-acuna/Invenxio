@@ -14,6 +14,7 @@ import { normalizePePhone, formatPePhone, PHONE_ERROR } from "../utils/phone";
 import { updateMyPhone } from "../services/dataService";
 import { validatePassword, generateTempPassword } from "../utils/passwordPolicy";
 import PaywallScreen from "./PaywallScreen";
+import { planFor } from "../config/plans";
 import SupportTab from "./panel/SupportTab";
 import BillingTab from "./panel/BillingTab";
 import DeviceSettingsView from "./DeviceSettingsView";
@@ -172,7 +173,7 @@ export default function RolePanelPage({
   onRegisterEmployee, onChangePermissions, onToggleActive,
   billing, onSaveBilling,
   companyCurrency,
-  subscription, isBlocked, trialDaysLeft, companyId, getIdToken,
+  subscription, plan, isBlocked, trialDaysLeft, companyId, getIdToken,
 }) {
   const [tab,      setTab]      = useState("perfil"); // "perfil" | "equipo" | "facturacion" | "dispositivos" | "soporte"
   const [showForm, setShowForm] = useState(false);
@@ -214,6 +215,7 @@ export default function RolePanelPage({
               onChangePermissions={onChangePermissions}
               onToggleActive={onToggleActive}
               currentUid={userProfile?.id}
+              plan={plan}
             />
           )}
           {tab === "facturacion" && isOwner && (
@@ -335,6 +337,7 @@ function PhoneRow({ initialPhone }) {
 // (ver ese archivo).
 function SubscriptionSection({ subscription, isBlocked, trialDaysLeft, companyId, companyName, getIdToken }) {
   const [showPay, setShowPay] = useState(false);
+  const currentPlan = planFor(subscription?.tier);
 
   const paidUntilDate = subscription?.paidUntil ? new Date(subscription.paidUntil) : null;
   const now = new Date().getTime();
@@ -376,6 +379,10 @@ function SubscriptionSection({ subscription, isBlocked, trialDaysLeft, companyId
         {tone === "red" && <AlertCircle size={13} className="flex-shrink-0" />}
         <span className="min-w-0 break-words">{statusLabel}</span>
       </div>
+      <p className="text-[11px] text-slate-400 mb-2" data-testid="current-plan">
+        Plan <span className="font-semibold text-slate-200">{currentPlan.name}</span>
+        {` · S/ ${currentPlan.amountSoles.toFixed(2)} / mes`}
+      </p>
 
       {!showPay ? (
         <button
@@ -395,6 +402,7 @@ function SubscriptionSection({ subscription, isBlocked, trialDaysLeft, companyId
             companyId={companyId}
             companyName={companyName}
             getIdToken={getIdToken}
+            currentTier={subscription?.tier}
           />
         </div>
       )}
@@ -420,13 +428,26 @@ const Row = ({ label, value }) => (
 // ── Pestaña: Equipo (registrar empleados + lista con permisos editables) ────
 function EquipoTab({
   employees, loading, showForm, setShowForm,
-  onRegisterEmployee, onChangePermissions, onToggleActive, currentUid,
+  onRegisterEmployee, onChangePermissions, onToggleActive, currentUid, plan,
 }) {
+  const limits = plan || planFor();
+  const activeEmployees = employees.filter(e => e.role !== "owner" && e.active !== false).length;
+  const noEmployeesInPlan = limits.maxEmployees === 0;
+  const atLimit = !noEmployeesInPlan && !loading && activeEmployees >= limits.maxEmployees;
   return (
     <div className="space-y-3">
+      {noEmployeesInPlan ? (
+        <p role="note" className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-2">
+          El plan {limits.name} incluye solo la cuenta del Dueño. Pasa al plan Completo (hasta {planFor("completo").maxEmployees} empleados) desde Mis Datos → Suscripción.
+        </p>
+      ) : atLimit ? (
+        <p role="note" className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-2">
+          Llegaste al límite del plan {limits.name}: {limits.maxEmployees} empleados activos (además del Dueño). Desactiva a alguien para registrar otro.
+        </p>
+      ) : null}
       {!showForm ? (
-        <button onClick={() => setShowForm(true)}
-          className="w-full flex items-center justify-center gap-2 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-900 font-semibold text-xs rounded-lg transition-colors">
+        <button onClick={() => setShowForm(true)} disabled={noEmployeesInPlan || atLimit}
+          className="w-full flex items-center justify-center gap-2 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-900 font-semibold text-xs rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
           <UserPlus size={14} /> Registrar Empleado
         </button>
       ) : (

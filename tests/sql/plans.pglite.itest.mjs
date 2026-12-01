@@ -1,0 +1,192 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// Pruebas (Postgres real en memoria, PGlite) de los planes Básico / Completo (migración 0058).
+//   node --test tests/sql/plans.pglite.itest.mjs
+// ─────────────────────────────────────────────────────────────────────────────
+import test, { before } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { PGlite } from "@electric-sql/pglite";
+import { PLANS } from "../../src/config/plans.js";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const MIG = path.resolve(here, "../../supabase/migrations");
+const U = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+let db;
+const q = async (s, p) => (await db.query(s, p)).rows;
+const fails = async (fn, re) => { await assert.rejects(fn, re); };
+
+before(async () => {
+  db = new PGlite();
+  await db.exec(fs.readFileSync(path.join(here, "stubs.sql"), "utf8")
+    .replace("create table auth.users(id uuid primary key, email text);",
+      "create table auth.users(id uuid primary key, email text, last_sign_in_at timestamptz, encrypted_password text, raw_user_meta_data jsonb default '{}'::jsonb);")
+    .replace("create table auth.users(id uuid primary key, email text, last_sign_in_at timestamptz);",
+      "create table auth.users(id uuid primary key, email text, last_sign_in_at timestamptz, encrypted_password text, raw_user_meta_data jsonb default '{}'::jsonb);"));
+  for (const f of fs.readdirSync(MIG).filter((f) => /^\d{4}_.*\.sql$/.test(f)).sort()) {
+    try { await db.exec(fs.readFileSync(path.join(MIG, f), "utf8").replace(/create extension if not exists \w+[^;]*;/gi, "")); }
+    catch (e) { if (!/products_unit_type_check/.test(e.message)) throw new Error(`${f}: ${e.message}`); }
+  }
+  await db.exec(`select set_config('request.jwt.claim.sub','',false)`);   // como backend (service_role)
+});
+
+let seq = 0;
+/** Empresa con Dueño y suscripción de prueba (tier por defecto). `tier` opcional la deja en ese plan. */
+async function company(tier) {
+  const n = ++seq, cid = U(n * 10 + 1);
+  await q(`insert into auth.users(id,email) values ($1,$2)`, [cid, `o${n}@x.pe`]);
+  await q(`insert into public.companies(id,owner_id,name) values ($1,$1,$2)`, [cid, `Emp ${n}`]);
+  await q(`insert into public.users(id,company_id,name,email,role) values ($1,$1,'D','d@x.pe','owner')`, [cid]);
+  await q(`insert into public.subscriptions(company_id,status,plan) values ($1,'trial','trial')`, [cid]);
+  if (tier) await q(`update public.subscriptions set tier=$2 where company_id=$1`, [cid, tier]);
+  return cid;
+}
+let empSeq = 0;
+async function employee(cid, { active = true } = {}) {
+  const id = U(500000 + ++empSeq);
+  await q(`insert into auth.users(id,email) values ($1,$2)`, [id, `e${empSeq}@x.pe`]);
+  await q(`insert into public.users(id,company_id,name,email,role,active) values ($1,$2,'E','e@x.pe','empleado',$3)`, [id, cid, active]);
+  return id;
+}
+const addProducts = (cid, n) => q(`insert into public.products(company_id,name) select $1, 'P' || g from generate_series(1,$2::int) g`, [cid, n]);
+const count = async (t, cid) => Number((await q(`select count(*)::int n from public.${t} where company_id=$1`, [cid]))[0].n);
+const tierOf = async (cid) => (await q(`select tier from public.subscriptions where company_id=$1`, [cid]))[0].tier;
+const pay = (cid, id, tier, extra = "") =>
+  q(`select public.apply_subscription_payment($1,'culqi',$2,$3,'PEN',30,null,$4) r`, [cid, id, tier === "basico" ? 6299 : 7599, tier]);
+
+test("plan_limit en SQL coincide con src/config/plans.js", async () => {
+  for (const p of Object.values(PLANS)) {
+    const sql = async (kind) => (await q(`select public.plan_limit($1,$2) v`, [p.id, kind]))[0].v;
+    assert.equal(await sql("products"), p.maxProducts, `${p.id} productos`);
+    assert.equal(await sql("locations"), p.maxLocations, `${p.id} ubicaciones`);
+    assert.equal(await sql("employees"), p.maxEmployees, `${p.id} empleados`);
+  }
+  assert.equal((await q(`select public.plan_limit('raro','employees') v`))[0].v, PLANS.completo.maxEmployees, "plan desconocido = completo");
+});
+
+test("las suscripciones existentes y las nuevas (prueba gratis) quedan en Completo", async () => {
+  const cid = await company();
+  assert.equal(await tierOf(cid), "completo");
+  await fails(() => q(`update public.subscriptions set tier='gold' where company_id=$1`, [cid]), /subscriptions_tier_check/);
+});
+
+test("Básico: hasta 200 productos; el 201 se rechaza con mensaje claro. Completo no tiene tope", async () => {
+  const b = await company("basico");
+  await addProducts(b, 200);
+  await fails(() => addProducts(b, 1), /Tu plan Básico permite hasta 200 productos/);
+  assert.equal(await count("products", b), 200);
+  const c = await company("completo");
+  await addProducts(c, 250);
+  assert.equal(await count("products", c), 250);
+});
+
+test("Básico: el módulo Almacén no está incluido (ubicaciones y productos de almacén se rechazan)", async () => {
+  const b = await company("basico");
+  await fails(() => q(`insert into public.warehouse_locations(company_id,name) values ($1,'Pasillo')`, [b]), /no incluye el módulo Almacén/);
+  await fails(() => q(`insert into public.warehouse_products(company_id,name) values ($1,'Arroz')`, [b]), /no incluye el módulo Almacén/);
+});
+
+test("Completo: hasta 3 ubicaciones; la cuarta se rechaza", async () => {
+  const c = await company("completo");
+  for (const n of ["A", "B", "C"]) await q(`insert into public.warehouse_locations(company_id,name) values ($1,$2)`, [c, n]);
+  await fails(() => q(`insert into public.warehouse_locations(company_id,name) values ($1,'D')`, [c]), /hasta 3 ubicaciones/);
+  await q(`insert into public.warehouse_products(company_id,name) values ($1,'Arroz')`, [c]);   // el Almacén sí funciona
+});
+
+test("Básico: solo la cuenta Dueño (ningún empleado)", async () => {
+  const b = await company("basico");
+  await fails(() => employee(b), /solo para la cuenta del Dueño/);
+  assert.equal(await count("users", b), 1);
+});
+
+test("Completo: Dueño + 4 empleados activos; el quinto se rechaza; desactivar uno libera el lugar; reactivar respeta el tope", async () => {
+  const c = await company("completo");
+  const ids = [];
+  for (let i = 0; i < 4; i++) ids.push(await employee(c));
+  await fails(() => employee(c), /hasta 4 empleados activos \(5 usuarios contando al Dueño\)/);
+  await q(`update public.users set active=false where id=$1`, [ids[0]]);
+  const extra = await employee(c);                       // ya hay lugar
+  await fails(() => q(`update public.users set active=true where id=$1`, [ids[0]]), /hasta 4 empleados activos/);
+  await q(`update public.users set active=false where id=$1`, [extra]);
+  await q(`update public.users set active=true where id=$1`, [ids[0]]);   // ahora sí
+  assert.equal(await count("users", c), 1 + 5);
+  // un empleado inactivo no ocupa lugar: se pueden crear inactivos aun con el cupo lleno
+  await employee(c, { active: false });
+});
+
+test("clientes actuales por encima de los límites nuevos: conservan lo que tienen pero no pueden agregar más", async () => {
+  const c = await company("completo");
+  await q(`alter table public.users disable trigger users_max_employees`);
+  for (let i = 0; i < 6; i++) await employee(c);          // 6 > 4: venían de antes de los planes
+  await q(`alter table public.users enable trigger users_max_employees`);
+  await fails(() => employee(c), /hasta 4 empleados activos/);
+  // renovar el MISMO plan no se bloquea por exceder los límites
+  const r = (await pay(c, "chg_grand_1", "completo"))[0].r;
+  assert.equal(r.tier, "completo");
+  assert.equal(await count("users", c), 1 + 6, "no se borra nada");
+});
+
+test("plan_change_blockers: solo evalúa cuando el plan cambia y explica qué falta", async () => {
+  const c = await company("completo");
+  await addProducts(c, 250);
+  await q(`insert into public.warehouse_locations(company_id,name) values ($1,'A')`, [c]);
+  await employee(c); await employee(c);
+  const b = (await q(`select public.plan_change_blockers($1,'basico') r`, [c]))[0].r;
+  assert.deepEqual(b.map((x) => x.code).sort(), ["employees", "products", "warehouse"]);
+  assert.match(b.find((x) => x.code === "products").message, /Tienes 250 productos y el plan Básico permite 200\. Elimina 50/);
+  assert.match(b.find((x) => x.code === "employees").message, /2 empleados activos/);
+  assert.deepEqual((await q(`select public.plan_change_blockers($1,'completo') r`, [c]))[0].r, [], "mismo plan: nada que comprobar");
+  await fails(() => q(`select public.plan_change_blockers($1,'oro')`, [c]), /Plan desconocido/);
+});
+
+test("apply_subscription_payment: guarda el plan pagado; bloquea bajar a Básico si no cumple; deja cambiar cuando cumple", async () => {
+  const c = await company("completo");
+  await addProducts(c, 201);
+  await fails(() => pay(c, "chg_down_1", "basico"), /No se puede cambiar al plan Básico: Tienes 201 productos/);
+  assert.equal(await tierOf(c), "completo", "no cambió nada");
+  assert.equal(await count("subscription_payments", c), 0, "el rechazo no deja cobro a medias (la función corre en una transacción)");
+  await q(`delete from public.products where company_id=$1 and name in ('P1')`, [c]);   // 200
+  const r = (await pay(c, "chg_down_2", "basico"))[0].r;
+  assert.equal(r.tier, "basico");
+  assert.equal(await tierOf(c), "basico");
+  // y ahora el tope de Básico rige
+  await fails(() => addProducts(c, 1), /hasta 200 productos/);
+  // volver a Completo siempre se puede y suma días sobre lo pagado
+  const up = (await pay(c, "chg_up_1", "completo"))[0].r;
+  assert.equal(up.tier, "completo");
+  const days = (await q(`select extract(epoch from (paid_until - now()))/86400 d from public.subscriptions where company_id=$1`, [c]))[0].d;
+  assert.ok(days > 59 && days < 61, `suma días: ${days}`);
+  const audit = (await q(`select details from public.subscription_audit where company_id=$1 and action='payment_applied' order by id`, [c])).map((r) => r.details);
+  assert.deepEqual(audit.map((a) => [a.tier_before, a.tier_after]), [["completo", "basico"], ["basico", "completo"]]);
+});
+
+test("apply_subscription_payment: sin p_tier usa el plan guardado en el cobro; y es idempotente", async () => {
+  const c = await company("completo");
+  const [{ id }] = await q(`insert into public.subscription_payments(company_id,gateway,token_id,amount_cents,currency_code,status,tier)
+                            values ($1,'culqi','tok1',6299,'PEN','charged','basico') returning id`, [c]);
+  const r1 = (await q(`select public.apply_subscription_payment($1,'culqi','chg_row_1',6299,'PEN',30,$2) r`, [c, id]))[0].r;
+  assert.equal(r1.tier, "basico");
+  assert.equal(await tierOf(c), "basico");
+  const r2 = (await q(`select public.apply_subscription_payment($1,'culqi','chg_row_1',6299,'PEN',30,$2) r`, [c, id]))[0].r;
+  assert.equal(r2.already_applied, true);
+  const d = (await q(`select extract(epoch from (paid_until - now()))/86400 d from public.subscriptions where company_id=$1`, [c]))[0].d;
+  assert.ok(d > 29 && d < 31, "el reintento no regala días");
+});
+
+test("las llamadas antiguas (6 y 7 argumentos) siguen funcionando y no cambian el plan", async () => {
+  const c = await company("basico");
+  const r = (await q(`select public.apply_subscription_payment($1,'culqi','chg_old_1',6299,'PEN',30) r`, [c]))[0].r;
+  assert.equal(r.tier, "basico");
+  assert.equal(await tierOf(c), "basico");
+});
+
+test("empresa sin suscripción: el primer pago crea la fila con el plan pagado", async () => {
+  const n = ++seq, cid = U(n * 10 + 1);
+  await q(`insert into auth.users(id,email) values ($1,$2)`, [cid, `s${n}@x.pe`]);
+  await q(`insert into public.companies(id,owner_id,name) values ($1,$1,'Sin sub')`, [cid]);
+  const r = (await pay(cid, "chg_nosub", "basico"))[0].r;
+  assert.equal(r.tier, "basico");
+  assert.equal(await tierOf(cid), "basico");
+});

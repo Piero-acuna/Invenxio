@@ -34,7 +34,8 @@ import { timingSafeEqual } from "node:crypto";
 import { supabaseAdmin } from "./_supabaseAdmin.js";
 import { applyPayment } from "./_billing.js";
 import { log as structuredLog, notifyCritical } from "./_log.js";
-import { PLAN_AMOUNT_CENTS, PLAN_DAYS } from "../src/config/pricing.js";
+import { PLAN_DAYS } from "../src/config/pricing.js";
+import { planAmountCents } from "../src/config/plans.js";
 
 const CULQI_API = "https://api.culqi.com/v2";
 const CULQI_TIMEOUT_MS = 15_000;
@@ -115,7 +116,7 @@ export function createHandler(overrides = {}) {
     for (const unit of [1, 1000]) {
       const r = await culqi("GET", "/charges", {
         query: {
-          amount: String(p.amount_cents ?? PLAN_AMOUNT_CENTS),
+          amount: String(p.amount_cents ?? planAmountCents(p.tier)),
           creation_date_from: String((created - WINDOW_BEFORE_S) * unit),
           creation_date_to: String((created + WINDOW_AFTER_S) * unit),
           limit: String(LIST_LIMIT),
@@ -189,7 +190,9 @@ export function createHandler(overrides = {}) {
       return "refunded";
     }
     const metaCompany = charge.metadata?.companyId;
-    const mismatch = amount !== PLAN_AMOUNT_CENTS || charge.currency_code !== "PEN" || (metaCompany && metaCompany !== p.company_id);
+    // El monto esperado es el del plan que el cliente eligió al pagar (libro: tier; filas anteriores a los planes = Completo).
+    const expectedCents = planAmountCents(p.tier);
+    const mismatch = amount !== expectedCents || charge.currency_code !== "PEN" || (metaCompany && metaCompany !== p.company_id);
 
     if (mismatch) {
       const ok = await tryRefund(charge, p);
@@ -206,7 +209,7 @@ export function createHandler(overrides = {}) {
     try {
       await d.apply(admin, {
         companyId: p.company_id, gateway: "culqi", chargeId,
-        amountCents: PLAN_AMOUNT_CENTS, currency: "PEN", days: PLAN_DAYS, paymentId: p.id,
+        amountCents: expectedCents, currency: "PEN", days: PLAN_DAYS, paymentId: p.id, tier: p.tier ?? null,
       });
       await alert("culqi.reconcile_applied", { paymentId: p.id, companyId: p.company_id, chargeId, previous: p.status });
       return "applied";
@@ -245,7 +248,7 @@ export function createHandler(overrides = {}) {
       const t = d.now();
       const { data: rows, error } = await admin
         .from("subscription_payments")
-        .select("id, company_id, token_id, charge_id, amount_cents, status, created_at")
+        .select("id, company_id, token_id, charge_id, amount_cents, status, created_at, tier")
         .eq("gateway", "culqi")
         .in("status", ["pending", "unknown", "refund_failed"])
         .lt("updated_at", new Date(t - MIN_IDLE_MS).toISOString())

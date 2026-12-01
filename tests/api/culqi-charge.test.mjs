@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHandler } from "../../api/culqi-charge.js";
 import { PLAN_AMOUNT_CENTS } from "../../src/config/pricing.js";
+import { planAmountCents } from "../../src/config/plans.js";
 import { CID, OTHER, makeRes, makeReq, makeDeps } from "./helpers.mjs";
 
 process.env.CULQI_SECRET_KEY = "sk_test_unit";
@@ -12,6 +13,7 @@ async function run(o = {}, b = body()) {
   await createHandler(ctx.deps)(makeReq(b), res);
   return { ...ctx, res };
 }
+const applies = (admin) => admin.st.rpc.filter((r) => r.name === "apply_subscription_payment");
 const lastStatus = (admin) => [...admin.st.payments.values()][0]?.status;
 
 test("camino feliz: cobra, activa por RPC idempotente y responde 200", async () => {
@@ -22,8 +24,9 @@ test("camino feliz: cobra, activa por RPC idempotente y responde 200", async () 
   assert.equal(fetchFn.calls[0].body.amount, PLAN_AMOUNT_CENTS);
   assert.equal(fetchFn.calls[0].body.metadata.companyId, CID);
   assert.ok(fetchFn.calls[0].body.metadata.paymentId, "el pago del libro viaja en metadata para conciliar");
-  assert.equal(admin.st.rpc.length, 1);
-  const a = admin.st.rpc[0].args;
+  assert.equal(applies(admin).length, 1);
+  assert.equal(admin.st.rpc[0].name, "plan_change_blockers", "antes de cobrar se comprobó el plan");
+  const a = applies(admin)[0].args;
   assert.equal(a.p_gateway, "culqi");
   assert.equal(a.p_charge_id, "chr_test_1");
   assert.equal(a.p_days, 30);
@@ -98,7 +101,7 @@ test("tarjeta rechazada → 402 con el mensaje de Culqi, pago 'failed', sin acti
   assert.equal(res.statusCode, 402);
   assert.equal(res.body.error, "Tarjeta sin fondos.");
   assert.equal(lastStatus(admin), "failed");
-  assert.equal(admin.st.rpc.length, 0);
+  assert.equal(applies(admin).length, 0);
 });
 
 test("sin respuesta de Culqi (timeout/red) → 'unknown': NO activa y NO reembolsa a ciegas", async () => {
@@ -107,7 +110,7 @@ test("sin respuesta de Culqi (timeout/red) → 'unknown': NO activa y NO reembol
   assert.match(res.body.error, /No vuelvas a pagar/);
   assert.match(res.body.error, new RegExp(res.body.reference));
   assert.equal(lastStatus(admin), "unknown");
-  assert.equal(admin.st.rpc.length, 0);
+  assert.equal(applies(admin).length, 0);
   assert.equal(fetchFn.calls.length, 1, "ningún reembolso a ciegas");
 });
 
@@ -183,7 +186,7 @@ test("el reembolso no se confirma por red (excepción) → igual 'refund_failed'
 test("monto distinto al plan en la respuesta de Culqi → no activa y reembolsa", async () => {
   const { res, admin, fetchFn } = await run({ fetchOpts: { charge: { status: 201, json: { id: "chr_x", amount: 100, currency_code: "PEN" } } } });
   assert.equal(res.statusCode, 500);
-  assert.equal(admin.st.rpc.length, 0, "no se intentó activar");
+  assert.equal(applies(admin).length, 0, "no se intentó activar");
   assert.ok(fetchFn.calls.some((c) => c.url.endsWith("/refunds")));
 });
 
@@ -262,4 +265,68 @@ test("alertas: una alerta que LANZA no rompe la respuesta al cliente (sigue sien
     assert.ok(res.body.reference, "el cliente recibe su referencia aunque la alerta falle");
     assert.ok(ctx.logs.warn.some((a) => /no se pudo enviar la alerta/.test(a[0])));
   }
+});
+
+
+// ── Planes Básico / Completo (0058) ─────────────────────────────────────────────────────────────
+const chargeOf = (id) => ({ status: 201, json: { id: "chr_test_1", amount: planAmountCents(id), currency_code: "PEN" } });
+
+test("plan Básico: el servidor cobra S/ 62.99, lo anota en el libro y activa con ese plan", async () => {
+  const { res, admin, fetchFn } = await run({ fetchOpts: { charge: chargeOf("basico") } }, body({ plan: "basico" }));
+  assert.equal(res.statusCode, 200);
+  assert.equal(fetchFn.calls[0].body.amount, 6299);
+  assert.equal(fetchFn.calls[0].body.metadata.plan, "basico");
+  assert.match(fetchFn.calls[0].body.description, /plan Básico/);
+  const row = [...admin.st.payments.values()][0];
+  assert.equal(row.tier, "basico"); assert.equal(row.amount_cents, 6299);
+  const apply = admin.st.rpc.find((r) => r.name === "apply_subscription_payment").args;
+  assert.equal(apply.p_tier, "basico"); assert.equal(apply.p_amount_cents, 6299);
+});
+
+test("plan Completo: S/ 75.99; sin `plan` (cliente antiguo) también es Completo", async () => {
+  for (const b of [body({ plan: "completo" }), body()]) {
+    const { res, admin, fetchFn } = await run({}, b);
+    assert.equal(res.statusCode, 200);
+    assert.equal(fetchFn.calls[0].body.amount, 7599);
+    assert.equal(admin.st.rpc.find((r) => r.name === "apply_subscription_payment").args.p_tier, "completo");
+  }
+});
+
+test("el monto NUNCA lo decide el cliente: `amount` enviado se ignora", async () => {
+  const { fetchFn } = await run({ fetchOpts: { charge: chargeOf("basico") } }, body({ plan: "basico", amount: 100, amountCents: 100 }));
+  assert.equal(fetchFn.calls[0].body.amount, 6299);
+});
+
+test("plan inválido → 400 sin cobrar ni registrar nada", async () => {
+  for (const plan of ["gold", "", 5, {}, "__proto__", "constructor"]) {
+    const { res, fetchFn, admin } = await run({}, body({ plan }));
+    assert.equal(res.statusCode, 400, String(plan)); assert.match(res.body.error, /plan elegido no es válido/);
+    assert.equal(fetchFn.calls.length, 0); assert.equal(admin.st.payments.size, 0);
+  }
+});
+
+test("cambio de plan imposible (excede límites): 409 con el detalle, ANTES de registrar o cobrar nada", async () => {
+  const blockers = [{ code: "products", current: 250, max: 200, message: "Tienes 250 productos y el plan Básico permite 200. Elimina 50 para poder cambiar." }];
+  const { res, fetchFn, admin } = await run({ adminOpts: { blockers: () => blockers }, fetchOpts: { charge: chargeOf("basico") } }, body({ plan: "basico" }));
+  assert.equal(res.statusCode, 409);
+  assert.match(res.body.error, /Todavía no puedes cambiar al plan Básico: Tienes 250 productos.*No se realizó ningún cobro/);
+  assert.deepEqual(res.body.blockers, blockers);
+  assert.equal(fetchFn.calls.length, 0); assert.equal(admin.st.payments.size, 0);
+  assert.deepEqual(admin.st.rpc[0], { name: "plan_change_blockers", args: { p_company: CID, p_tier: "basico" } });
+});
+
+test("si la comprobación del plan falla (base caída) → 503 y NO se cobra", async () => {
+  const { res, fetchFn, admin } = await run({ adminOpts: { blockersError: { message: "db down" } } }, body({ plan: "basico" }));
+  assert.equal(res.statusCode, 503);
+  assert.equal(fetchFn.calls.length, 0); assert.equal(admin.st.payments.size, 0);
+});
+
+test("Culqi devuelve el monto de OTRO plan → no se activa y se reembolsa", async () => {
+  // se pidió Básico (6299) pero el cargo salió de 7599: no coincide con el plan
+  const { res, fetchFn, admin } = await run({ fetchOpts: { charge: chargeOf("completo") } }, body({ plan: "basico" }));
+  assert.equal(res.statusCode, 500);
+  assert.equal(admin.st.rpc.filter((r) => r.name === "apply_subscription_payment").length, 0, "no se activó");
+  const refund = fetchFn.calls.find((c) => c.url.endsWith("/refunds"));
+  assert.deepEqual(refund.body, { amount: 6299, charge_id: "chr_test_1", reason: "solicitud_comprador" });
+  assert.equal(lastStatus(admin), "refunded");
 });

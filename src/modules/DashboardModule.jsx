@@ -21,6 +21,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { formatMoney } from "../utils/currency";
 import { calcInventoryValue } from "../utils/finance";
 import { getExpiryStatus } from "../utils/expiry";
+import { planFor } from "../config/plans";
 import SalesRankingPanel from "../components/dashboard/SalesRankingPanel";
 
 export default function DashboardModule({
@@ -29,6 +30,7 @@ export default function DashboardModule({
   supplierSales, loadingSupplierSales: loadingSS,
   locations = [], warehouseStock = [], warehouseProducts = [], loadingWarehouse: loadingWh,
   expiryLots = [],
+  plan = planFor(),
 }) {
   // Símbolo de moneda de la empresa (S/ para Perú, $ para el resto — ver
   // countryConfig.js). `money` reemplaza al viejo `S/ ${...}` fijo.
@@ -140,6 +142,9 @@ export default function DashboardModule({
   }
 
   // ── Alertas agregadas de los 3 lados (tienda / almacén / proveedores) ──────
+  // Plan Básico: SOLO alertas de stock bajo y agotados. Plan Completo: todas las alertas inteligentes
+  // (vencimientos, almacén y ventas a proveedor pendientes).
+  const smart = plan.smartAlerts;
   const alerts = [
     perms.verInventario && inv.outStock > 0 && {
       icon: <PackageX size={14} />, label: `${inv.outStock} producto${inv.outStock === 1 ? "" : "s"} agotado${inv.outStock === 1 ? "" : "s"} en tienda`,
@@ -149,27 +154,27 @@ export default function DashboardModule({
       icon: <AlertTriangle size={14} />, label: `${inv.lowStock} producto${inv.lowStock === 1 ? "" : "s"} con stock bajo en tienda`,
       tone: "amber", nav: "inventory",
     },
-    perms.verAlmacen && wh.outCount > 0 && {
+    smart && perms.verAlmacen && wh.outCount > 0 && {
       icon: <Boxes size={14} />, label: `${wh.outCount} producto${wh.outCount === 1 ? "" : "s"} sin stock en almacén`,
       tone: "amber", nav: "warehouse",
     },
-    perms.verProveedores && sup.pending > 0 && {
+    smart && perms.verProveedores && sup.pending > 0 && {
       icon: <Clock size={14} />, label: `${sup.pending} venta${sup.pending === 1 ? "" : "s"} a proveedor pendiente${sup.pending === 1 ? "" : "s"}`,
       tone: "sky", nav: "suppliers",
     },
-    perms.verInventario && expiry.storeExpired > 0 && {
+    smart && perms.verInventario && expiry.storeExpired > 0 && {
       icon: <Calendar size={14} />, label: `${expiry.storeExpired} producto${expiry.storeExpired === 1 ? "" : "s"} vencido${expiry.storeExpired === 1 ? "" : "s"} en tienda`,
       tone: "red", nav: "inventory",
     },
-    perms.verInventario && expiry.storeSoon > 0 && {
+    smart && perms.verInventario && expiry.storeSoon > 0 && {
       icon: <Calendar size={14} />, label: `${expiry.storeSoon} producto${expiry.storeSoon === 1 ? "" : "s"} por vencer en tienda`,
       tone: "amber", nav: "inventory",
     },
-    perms.verAlmacen && expiry.whExpired > 0 && {
+    smart && perms.verAlmacen && expiry.whExpired > 0 && {
       icon: <Calendar size={14} />, label: `${expiry.whExpired} producto${expiry.whExpired === 1 ? "" : "s"} vencido${expiry.whExpired === 1 ? "" : "s"} en almacén`,
       tone: "red", nav: "warehouse",
     },
-    perms.verAlmacen && expiry.whSoon > 0 && {
+    smart && perms.verAlmacen && expiry.whSoon > 0 && {
       icon: <Calendar size={14} />, label: `${expiry.whSoon} producto${expiry.whSoon === 1 ? "" : "s"} por vencer en almacén`,
       tone: "amber", nav: "warehouse",
     },

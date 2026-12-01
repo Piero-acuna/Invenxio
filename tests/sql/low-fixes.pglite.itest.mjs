@@ -152,12 +152,14 @@ test("L-02: una nota de crédito con referencia y motivo se inserta con sus dato
 });
 
 // ── L-05 ─────────────────────────────────────────────────────────────────────
-test("L-05: respaldo duro en la base: no se pueden crear más de 200 perfiles de empleado por empresa", async () => {
+test("L-05: respaldo duro en la base: no se pueden crear más de 200 perfiles de empleado por empresa (activos o no)", async () => {
+  // Desde 0058 los empleados ACTIVOS los limita el plan (Completo: 4); el tope duro de 200 sigue valiendo para el total,
+  // así que se llena con empleados INACTIVOS, que no ocupan lugar del plan.
   const cid = await company(9); await asBackend();
   await q(`insert into auth.users(id,email) select ('00000000-0000-4000-8000-' || lpad((20000 + g)::text, 12, '0'))::uuid, 'm' || g || '@x.pe' from generate_series(1, 201) g`);
-  await q(`insert into public.users(id,company_id,name,email,role)
-           select ('00000000-0000-4000-8000-' || lpad((20000 + g)::text, 12, '0'))::uuid, $1, 'E' || g, 'm' || g || '@x.pe', 'empleado' from generate_series(1, 200) g`, [cid]);
-  await fails(() => q(`insert into public.users(id,company_id,name,email,role) values ('00000000-0000-4000-8000-000000020201', $1, 'E201', 'm201@x.pe', 'empleado')`, [cid]), /máximo de empleados/);
+  await q(`insert into public.users(id,company_id,name,email,role,active)
+           select ('00000000-0000-4000-8000-' || lpad((20000 + g)::text, 12, '0'))::uuid, $1, 'E' || g, 'm' || g || '@x.pe', 'empleado', false from generate_series(1, 200) g`, [cid]);
+  await fails(() => q(`insert into public.users(id,company_id,name,email,role,active) values ('00000000-0000-4000-8000-000000020201', $1, 'E201', 'm201@x.pe', 'empleado', false)`, [cid]), /máximo de empleados por empresa/);
   // otra empresa no se ve afectada, y el Dueño (role owner) no cuenta como empleado
   const cid2 = await company(10);
   await q(`insert into public.users(id,company_id,name,email,role) values ('00000000-0000-4000-8000-000000020201', $1, 'E', 'm201@x.pe', 'empleado')`, [cid2]);
