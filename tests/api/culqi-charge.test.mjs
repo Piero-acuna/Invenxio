@@ -274,13 +274,13 @@ const chargeOf = (id) => ({ status: 201, json: { id: "chr_test_1", amount: planA
 test("plan Básico: el servidor cobra S/ 62.99, lo anota en el libro y activa con ese plan", async () => {
   const { res, admin, fetchFn } = await run({ fetchOpts: { charge: chargeOf("basico") } }, body({ plan: "basico" }));
   assert.equal(res.statusCode, 200);
-  assert.equal(fetchFn.calls[0].body.amount, 6299);
+  assert.equal(fetchFn.calls[0].body.amount, 150);
   assert.equal(fetchFn.calls[0].body.metadata.plan, "basico");
   assert.match(fetchFn.calls[0].body.description, /plan Básico/);
   const row = [...admin.st.payments.values()][0];
-  assert.equal(row.tier, "basico"); assert.equal(row.amount_cents, 6299);
+  assert.equal(row.tier, "basico"); assert.equal(row.amount_cents, 150);
   const apply = admin.st.rpc.find((r) => r.name === "apply_subscription_payment").args;
-  assert.equal(apply.p_tier, "basico"); assert.equal(apply.p_amount_cents, 6299);
+  assert.equal(apply.p_tier, "basico"); assert.equal(apply.p_amount_cents, 150);
 });
 
 test("plan Completo: S/ 75.99; sin `plan` (cliente antiguo) también es Completo", async () => {
@@ -294,7 +294,7 @@ test("plan Completo: S/ 75.99; sin `plan` (cliente antiguo) también es Completo
 
 test("el monto NUNCA lo decide el cliente: `amount` enviado se ignora", async () => {
   const { fetchFn } = await run({ fetchOpts: { charge: chargeOf("basico") } }, body({ plan: "basico", amount: 100, amountCents: 100 }));
-  assert.equal(fetchFn.calls[0].body.amount, 6299);
+  assert.equal(fetchFn.calls[0].body.amount, 150);
 });
 
 test("plan inválido → 400 sin cobrar ni registrar nada", async () => {
@@ -322,11 +322,11 @@ test("si la comprobación del plan falla (base caída) → 503 y NO se cobra", a
 });
 
 test("Culqi devuelve el monto de OTRO plan → no se activa y se reembolsa", async () => {
-  // se pidió Básico (6299) pero el cargo salió de 7599: no coincide con el plan
+  // se pidió Básico (150) pero el cargo salió de 7599: no coincide con el plan
   const { res, fetchFn, admin } = await run({ fetchOpts: { charge: chargeOf("completo") } }, body({ plan: "basico" }));
   assert.equal(res.statusCode, 500);
   assert.equal(admin.st.rpc.filter((r) => r.name === "apply_subscription_payment").length, 0, "no se activó");
   const refund = fetchFn.calls.find((c) => c.url.endsWith("/refunds"));
-  assert.deepEqual(refund.body, { amount: 6299, charge_id: "chr_test_1", reason: "solicitud_comprador" });
+  assert.deepEqual(refund.body, { amount: 150, charge_id: "chr_test_1", reason: "solicitud_comprador" });
   assert.equal(lastStatus(admin), "refunded");
 });

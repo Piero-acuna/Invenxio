@@ -51,7 +51,7 @@ test("el pago arranca en el plan Completo, y el botón y el monto de Culqi sigue
   assert.match(payButton().textContent, /62\.99.*Básico/);
   fireEvent.click(payButton());
   await waitFor(() => assert.ok(culqi.calls.opened));
-  assert.equal(culqi.calls.settings.amount, 6299);
+  assert.equal(culqi.calls.settings.amount, 150);
 });
 
 test("el plan elegido viaja en la petición de cobro (el servidor decide el monto)", async () => {

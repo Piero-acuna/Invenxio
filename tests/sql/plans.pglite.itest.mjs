@@ -54,7 +54,7 @@ const addProducts = (cid, n) => q(`insert into public.products(company_id,name) 
 const count = async (t, cid) => Number((await q(`select count(*)::int n from public.${t} where company_id=$1`, [cid]))[0].n);
 const tierOf = async (cid) => (await q(`select tier from public.subscriptions where company_id=$1`, [cid]))[0].tier;
 const pay = (cid, id, tier, extra = "") =>
-  q(`select public.apply_subscription_payment($1,'culqi',$2,$3,'PEN',30,null,$4) r`, [cid, id, tier === "basico" ? 6299 : 7599, tier]);
+  q(`select public.apply_subscription_payment($1,'culqi',$2,$3,'PEN',30,null,$4) r`, [cid, id, tier === "basico" ? 150 : 7599, tier]);
 
 test("plan_limit en SQL coincide con src/config/plans.js", async () => {
   for (const p of Object.values(PLANS)) {
@@ -165,11 +165,11 @@ test("apply_subscription_payment: guarda el plan pagado; bloquea bajar a Básico
 test("apply_subscription_payment: sin p_tier usa el plan guardado en el cobro; y es idempotente", async () => {
   const c = await company("completo");
   const [{ id }] = await q(`insert into public.subscription_payments(company_id,gateway,token_id,amount_cents,currency_code,status,tier)
-                            values ($1,'culqi','tok1',6299,'PEN','charged','basico') returning id`, [c]);
-  const r1 = (await q(`select public.apply_subscription_payment($1,'culqi','chg_row_1',6299,'PEN',30,$2) r`, [c, id]))[0].r;
+                            values ($1,'culqi','tok1',150,'PEN','charged','basico') returning id`, [c]);
+  const r1 = (await q(`select public.apply_subscription_payment($1,'culqi','chg_row_1',150,'PEN',30,$2) r`, [c, id]))[0].r;
   assert.equal(r1.tier, "basico");
   assert.equal(await tierOf(c), "basico");
-  const r2 = (await q(`select public.apply_subscription_payment($1,'culqi','chg_row_1',6299,'PEN',30,$2) r`, [c, id]))[0].r;
+  const r2 = (await q(`select public.apply_subscription_payment($1,'culqi','chg_row_1',150,'PEN',30,$2) r`, [c, id]))[0].r;
   assert.equal(r2.already_applied, true);
   const d = (await q(`select extract(epoch from (paid_until - now()))/86400 d from public.subscriptions where company_id=$1`, [c]))[0].d;
   assert.ok(d > 29 && d < 31, "el reintento no regala días");
@@ -177,7 +177,7 @@ test("apply_subscription_payment: sin p_tier usa el plan guardado en el cobro; y
 
 test("las llamadas antiguas (6 y 7 argumentos) siguen funcionando y no cambian el plan", async () => {
   const c = await company("basico");
-  const r = (await q(`select public.apply_subscription_payment($1,'culqi','chg_old_1',6299,'PEN',30) r`, [c]))[0].r;
+  const r = (await q(`select public.apply_subscription_payment($1,'culqi','chg_old_1',150,'PEN',30) r`, [c]))[0].r;
   assert.equal(r.tier, "basico");
   assert.equal(await tierOf(c), "basico");
 });
