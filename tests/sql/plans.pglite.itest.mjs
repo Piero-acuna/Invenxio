@@ -54,7 +54,7 @@ const addProducts = (cid, n) => q(`insert into public.products(company_id,name) 
 const count = async (t, cid) => Number((await q(`select count(*)::int n from public.${t} where company_id=$1`, [cid]))[0].n);
 const tierOf = async (cid) => (await q(`select tier from public.subscriptions where company_id=$1`, [cid]))[0].tier;
 const pay = (cid, id, tier, extra = "") =>
-  q(`select public.apply_subscription_payment($1,'culqi',$2,$3,'PEN',30,null,$4) r`, [cid, id, tier === "basico" ? 150 : 7599, tier]);
+  q(`select public.apply_subscription_payment($1,'culqi',$2,$3,'PEN',30,null,$4) r`, [cid, id, tier === "basico" ? 6299 : 7599, tier]);
 
 test("plan_limit en SQL coincide con src/config/plans.js", async () => {
   for (const p of Object.values(PLANS)) {
@@ -62,6 +62,7 @@ test("plan_limit en SQL coincide con src/config/plans.js", async () => {
     assert.equal(await sql("products"), p.maxProducts, `${p.id} productos`);
     assert.equal(await sql("locations"), p.maxLocations, `${p.id} ubicaciones`);
     assert.equal(await sql("employees"), p.maxEmployees, `${p.id} empleados`);
+    assert.equal(await sql("suppliers"), p.suppliers ? null : 0, `${p.id} proveedores`);
   }
   assert.equal((await q(`select public.plan_limit('raro','employees') v`))[0].v, PLANS.completo.maxEmployees, "plan desconocido = completo");
 });
@@ -153,11 +154,11 @@ test("apply_subscription_payment: guarda el plan pagado; bloquea bajar a Básico
   assert.equal(await tierOf(c), "basico");
   // y ahora el tope de Básico rige
   await fails(() => addProducts(c, 1), /hasta 200 productos/);
-  // volver a Completo siempre se puede y suma días sobre lo pagado
+  // volver a Completo siempre se puede; lo que quedaba de Básico se convierte a Completo (0059) y se suman los 30 días pagados
   const up = (await pay(c, "chg_up_1", "completo"))[0].r;
   assert.equal(up.tier, "completo");
   const days = (await q(`select extract(epoch from (paid_until - now()))/86400 d from public.subscriptions where company_id=$1`, [c]))[0].d;
-  assert.ok(days > 59 && days < 61, `suma días: ${days}`);
+  assert.ok(Math.abs(days - (30 * 6299 / 7599 + 30)) < 0.05, `30 días de Básico valen ~24.9 de Completo, más 30: ${days}`);
   const audit = (await q(`select details from public.subscription_audit where company_id=$1 and action='payment_applied' order by id`, [c])).map((r) => r.details);
   assert.deepEqual(audit.map((a) => [a.tier_before, a.tier_after]), [["completo", "basico"], ["basico", "completo"]]);
 });
@@ -165,11 +166,11 @@ test("apply_subscription_payment: guarda el plan pagado; bloquea bajar a Básico
 test("apply_subscription_payment: sin p_tier usa el plan guardado en el cobro; y es idempotente", async () => {
   const c = await company("completo");
   const [{ id }] = await q(`insert into public.subscription_payments(company_id,gateway,token_id,amount_cents,currency_code,status,tier)
-                            values ($1,'culqi','tok1',150,'PEN','charged','basico') returning id`, [c]);
-  const r1 = (await q(`select public.apply_subscription_payment($1,'culqi','chg_row_1',150,'PEN',30,$2) r`, [c, id]))[0].r;
+                            values ($1,'culqi','tok1',6299,'PEN','charged','basico') returning id`, [c]);
+  const r1 = (await q(`select public.apply_subscription_payment($1,'culqi','chg_row_1',6299,'PEN',30,$2) r`, [c, id]))[0].r;
   assert.equal(r1.tier, "basico");
   assert.equal(await tierOf(c), "basico");
-  const r2 = (await q(`select public.apply_subscription_payment($1,'culqi','chg_row_1',150,'PEN',30,$2) r`, [c, id]))[0].r;
+  const r2 = (await q(`select public.apply_subscription_payment($1,'culqi','chg_row_1',6299,'PEN',30,$2) r`, [c, id]))[0].r;
   assert.equal(r2.already_applied, true);
   const d = (await q(`select extract(epoch from (paid_until - now()))/86400 d from public.subscriptions where company_id=$1`, [c]))[0].d;
   assert.ok(d > 29 && d < 31, "el reintento no regala días");
@@ -177,7 +178,7 @@ test("apply_subscription_payment: sin p_tier usa el plan guardado en el cobro; y
 
 test("las llamadas antiguas (6 y 7 argumentos) siguen funcionando y no cambian el plan", async () => {
   const c = await company("basico");
-  const r = (await q(`select public.apply_subscription_payment($1,'culqi','chg_old_1',150,'PEN',30) r`, [c]))[0].r;
+  const r = (await q(`select public.apply_subscription_payment($1,'culqi','chg_old_1',6299,'PEN',30) r`, [c]))[0].r;
   assert.equal(r.tier, "basico");
   assert.equal(await tierOf(c), "basico");
 });
@@ -189,4 +190,58 @@ test("empresa sin suscripción: el primer pago crea la fila con el plan pagado",
   const r = (await pay(cid, "chg_nosub", "basico"))[0].r;
   assert.equal(r.tier, "basico");
   assert.equal(await tierOf(cid), "basico");
+});
+
+const daysLeft = async (cid) => Number((await q(`select extract(epoch from (paid_until - now()))/86400 d from public.subscriptions where company_id=$1`, [cid]))[0].d);
+
+test("0059: precios en SQL = src/config/plans.js", async () => {
+  for (const p of Object.values(PLANS)) {
+    assert.equal((await q(`select public.plan_price_cents($1) v`, [p.id]))[0].v, Math.round(p.amountSoles * 100), p.id);
+  }
+});
+
+test("0059: prepagar varios meses de Básico y pagar UN mes de Completo ya no deja todo en Completo", async () => {
+  const c = await company("completo");
+  await pay(c, "pre_1", "basico"); await pay(c, "pre_2", "basico"); await pay(c, "pre_3", "basico");   // 90 días de Básico
+  assert.ok(Math.abs(await daysLeft(c) - 90) < 0.05, "renovar el mismo plan suma sin convertir");
+  await pay(c, "pre_up", "completo");
+  const d = await daysLeft(c);
+  const justo = 90 * 6299 / 7599 + 30;                  // ≈ 104.6, no 120
+  assert.ok(Math.abs(d - justo) < 0.05, `esperaba ~${justo.toFixed(1)} y quedaron ${d.toFixed(1)}`);
+  assert.ok(d < 110, "antes del arreglo habrían sido 120 días de Completo por S/ 252.96");
+  const audit = (await q(`select details from public.subscription_audit where company_id=$1 and action='payment_applied' order by id`, [c])).map((r) => r.details.days_converted);
+  assert.deepEqual(audit, [false, false, false, true], "solo el cambio de plan convierte");
+});
+
+test("0059: bajar a Básico convierte al revés (lo que queda de Completo rinde más días de Básico)", async () => {
+  const c = await company("completo");
+  await pay(c, "dn_1", "completo");
+  await pay(c, "dn_2", "basico");
+  const d = await daysLeft(c);
+  assert.ok(Math.abs(d - (30 * 7599 / 6299 + 30)) < 0.05, `~66.2 días, quedaron ${d.toFixed(1)}`);
+  assert.equal(await tierOf(c), "basico");
+});
+
+test("0059: pagar con la suscripción vencida o en prueba no convierte nada (no hay días que convertir)", async () => {
+  const c = await company();                       // prueba gratis
+  await pay(c, "tr_1", "basico");
+  assert.ok(Math.abs(await daysLeft(c) - 30) < 0.05);
+  await q(`update public.subscriptions set paid_until = now() - interval '2 days', status='active' where company_id=$1`, [c]);
+  await pay(c, "tr_2", "completo");
+  assert.ok(Math.abs(await daysLeft(c) - 30) < 0.05, "vencida: empieza hoy, sin crédito");
+});
+
+test("0060: Básico no puede crear proveedores ni ventas a proveedor; Completo sí; los datos previos se conservan", async () => {
+  const mkSupplier = (cid) => q(`insert into public.suppliers(company_id,name) values ($1,'Prov')`, [cid]);
+  const mkSale = (cid) => q(`insert into public.supplier_sales(company_id,supplier,product,qty) values ($1,'Prov','X',1)`, [cid]);
+  const c = await company("completo");
+  await mkSupplier(c); await mkSale(c);                       // Completo: permitido
+  await pay(c, "sup_down", "basico");                          // bajar a Básico no se bloquea por tener proveedores
+  assert.equal(await count("suppliers", c), 1, "conserva lo que tenía");
+  await fails(() => mkSupplier(c), /no incluye el módulo Proveedores/);
+  await fails(() => mkSale(c), /no incluye el módulo Proveedores/);
+  assert.equal(await count("suppliers", c), 1);
+  await pay(c, "sup_up", "completo");
+  await mkSupplier(c);                                         // al volver a Completo, de nuevo
+  assert.equal(await count("suppliers", c), 2);
 });

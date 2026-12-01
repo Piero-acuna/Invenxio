@@ -2,7 +2,7 @@
 -- 0058_plans_basico_completo.sql
 --
 -- Dos planes de suscripción:
---   Básico   S/ 1.50  hasta 200 productos · sin Almacén · solo alertas de stock · solo la cuenta Dueño · comprobantes
+--   Básico   S/ 62.99  hasta 200 productos · sin Almacén · solo alertas de stock · solo la cuenta Dueño · comprobantes
 --   Completo S/ 75.99  productos ilimitados · Almacén con 3 ubicaciones · todas las alertas · Dueño + 4 empleados · comprobantes
 --
 -- El servidor hace cumplir los límites (la interfaz solo avisa). Los números viven en plan_limit() y en

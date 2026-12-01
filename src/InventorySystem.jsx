@@ -30,6 +30,7 @@ import { useWarehouseData } from "./hooks/useWarehouseData";
 import { getExpiryStatus, getExpiryBadgeClass } from "./utils/expiry";
 import { StatusBadge } from "./components/shared/StatusUI";
 import PaywallScreen from "./components/PaywallScreen";
+import PlanLock from "./components/PlanLock";
 import TrialBanner   from "./components/TrialBanner";
 import { logError } from "./utils/logger";
 
@@ -100,7 +101,7 @@ export default function InventoryApp() {
 
   // ── Permisos del usuario actual: definen qué pestañas y botones ve ────────
   const visibleTabs = ["dashboard", "inventory", "movements", "warehouse", "suppliers"]
-    .filter(id => canSeeTab(userProfile, id) && (id !== "warehouse" || plan.warehouse))
+    .filter(id => canSeeTab(userProfile, id))
     .map(id => ({ id, ...TAB_DEFS[id] }));
 
   const perms = {
@@ -112,8 +113,9 @@ export default function InventoryApp() {
     // El Almacén solo existe en el plan Completo: sin él no hay permiso que valga.
     verAlmacen:           plan.warehouse && hasPermission(userProfile, "ver_almacen"),
     gestionarAlmacen:     plan.warehouse && hasPermission(userProfile, "gestionar_almacen"),
-    verProveedores:       hasPermission(userProfile, "ver_proveedores"),
-    gestionarProveedores: hasPermission(userProfile, "gestionar_proveedores"),
+    // Igual que el Almacén: Proveedores solo existe en el plan Completo (la pestaña se ve, bloqueada).
+    verProveedores:       plan.suppliers && hasPermission(userProfile, "ver_proveedores"),
+    gestionarProveedores: plan.suppliers && hasPermission(userProfile, "gestionar_proveedores"),
     verMetricas:          hasPermission(userProfile, "ver_metricas_financieras"),
     eliminarRegistros:    hasPermission(userProfile, "eliminar_registros"),
   };
@@ -500,9 +502,13 @@ export default function InventoryApp() {
                     canViewFinance={perms.verMetricas} billing={billing}
                     products={products} loadingProducts={loadingProducts}
                     warehouseMovements={movements} supplierSales={supplierSales}
-                    expiryLots={expiryLots} />
+                    expiryLots={expiryLots} plan={plan} />
                 )}
-                {activeTab === "warehouse" && (
+                {activeTab === "warehouse" && !plan.warehouse && (
+                  <PlanLock feature="Almacén" currentPlan={plan} isOwner={userProfile?.role === "owner"} onUpgrade={() => setPanelOpen(true)}
+                    benefits={["Hasta 3 ubicaciones de almacén", "Entradas, salidas y traslados al stock de la tienda", "Alertas de vencimiento y de almacén"]} />
+                )}
+                {activeTab === "warehouse" && plan.warehouse && (
                   <WarehouseModuleWrapper companyId={companyId} userName={userName}
                     canManage={perms.gestionarAlmacen} plan={plan}
                     storeProducts={products}
@@ -510,7 +516,11 @@ export default function InventoryApp() {
                     warehouseProducts={warehouseProducts} loadingWarehouse={loadingWarehouse}
                     expiryLots={expiryLots} canViewFinance={perms.verMetricas} canCreateProduct={perms.crearProductos} />
                 )}
-                {activeTab === "suppliers" && (
+                {activeTab === "suppliers" && !plan.suppliers && (
+                  <PlanLock feature="Proveedores" currentPlan={plan} isOwner={userProfile?.role === "owner"} onUpgrade={() => setPanelOpen(true)}
+                    benefits={["Catálogo de proveedores", "Compras a proveedor y ventas de almacén a proveedor", "Seguimiento de pedidos pendientes"]} />
+                )}
+                {activeTab === "suppliers" && plan.suppliers && (
                   <SuppliersModule companyId={companyId} userName={userName}
                     canManageSuppliers={perms.gestionarProveedores} canDelete={perms.eliminarRegistros}
                     canViewFinance={perms.verMetricas} billing={billing}

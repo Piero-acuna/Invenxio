@@ -133,6 +133,11 @@ export default function PaywallScreen({ isOwner, companyId, companyName, getIdTo
         {status !== "success" && status !== "charging" && (
           <div className="mb-3">
             <PlanPicker value={planId} onChange={setPlanId} currentTier={currentTier} compact disabled={status === "loading-widget"} />
+            {isPlanId(currentTier) && planId !== currentTier && (
+              <p role="note" className="mt-2 text-[11px] text-slate-400">
+                Al cambiar de plan, los días que te quedan se convierten al precio del plan {plan.name}; a eso se suman los 30 días de este pago.
+              </p>
+            )}
           </div>
         )}
         {status === "success" || status === "charging" ? (

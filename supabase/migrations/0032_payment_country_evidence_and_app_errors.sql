@@ -3,7 +3,7 @@
 --
 -- HALLAZGO MEDIO #4 (auditoría) — arbitraje de precio por país:
 --   El Dueño puede editar el país de su empresa (companies_update = is_owner) y
---   Culqi cobra S/ 1.50 mientras Mercado Pago cobra US$ 39.99: un negocio de
+--   Culqi cobra S/ 62.99 mientras Mercado Pago cobra US$ 39.99: un negocio de
 --   fuera de Perú podía declararse "PE" y pagar bastante menos. La migración 0030
 --   ya bloquea el cambio de país DESPUÉS del primer pago; faltaba comprobar la
 --   EVIDENCIA al pagar. Culqi devuelve, en el objeto token del cargo, el país del

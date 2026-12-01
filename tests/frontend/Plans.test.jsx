@@ -9,6 +9,7 @@ import PlanPicker from "../../src/components/PlanPicker.jsx";
 import PaywallScreen from "../../src/components/PaywallScreen.jsx";
 import RolePanelPage from "../../src/components/RolePanel.jsx";
 import MapaTab from "../../src/components/warehouse/MapaTab.jsx";
+import PlanLock from "../../src/components/PlanLock.jsx";
 import TermsPage from "../../src/components/legal/TermsPage.jsx";
 import { parseProductImportRows } from "../../src/modules/inventory/productImport.js";
 import { planFor } from "../../src/config/plans.js";
@@ -51,7 +52,7 @@ test("el pago arranca en el plan Completo, y el botón y el monto de Culqi sigue
   assert.match(payButton().textContent, /62\.99.*Básico/);
   fireEvent.click(payButton());
   await waitFor(() => assert.ok(culqi.calls.opened));
-  assert.equal(culqi.calls.settings.amount, 150);
+  assert.equal(culqi.calls.settings.amount, 6299);
 });
 
 test("el plan elegido viaja en la petición de cobro (el servidor decide el monto)", async () => {
@@ -86,6 +87,13 @@ test("la pantalla de bloqueo arranca en el plan que ya tiene la empresa", () => 
   render(<PaywallScreen isOwner companyId="c1" companyName="Maya" getIdToken={async () => "jwt"} reason="expired" currentTier="basico" />);
   assert.equal(screen.getByRole("radio", { name: /Básico/ }).getAttribute("aria-checked"), "true");
   assert.match(payButton().textContent, /62\.99/);
+});
+
+test("al elegir otro plan que el actual, se avisa que los días restantes se convierten", () => {
+  render(<PaywallScreen embedded isOwner companyId="c1" companyName="Maya" getIdToken={async () => "jwt"} currentTier="basico" />);
+  assert.equal(screen.queryByRole("note"), null, "mismo plan: sin aviso");
+  fireEvent.click(screen.getByRole("radio", { name: /Completo/ }));
+  assert.match(screen.getByRole("note").textContent, /se convierten al precio del plan Completo/);
 });
 
 test("un empleado no ve el selector ni el botón de pago", () => {
@@ -183,4 +191,30 @@ test("los Términos listan los dos planes con su precio", () => {
   const t = document.body.textContent;
   assert.match(t, /Plan Básico: S\/ 62\.99/);
   assert.match(t, /Plan Completo: S\/ 75\.99/);
+  assert.match(t, /se convierten al precio del plan nuevo/);
+});
+
+// ── Módulos bloqueados por plan ──────────────────────────────────────────────
+test("PlanLock: explica qué falta, el precio del plan Completo y ofrece mejorar (Dueño)", () => {
+  let clicks = 0;
+  render(<PlanLock feature="Almacén" currentPlan={planFor("basico")} isOwner onUpgrade={() => { clicks += 1; }} benefits={["Hasta 3 ubicaciones"]} />);
+  const region = screen.getByRole("region");
+  assert.match(region.textContent, /Almacén no está incluido en tu plan Básico/);
+  assert.match(region.textContent, /Completo \(S\/ 75\.99/);
+  assert.match(region.textContent, /Hasta 3 ubicaciones/);
+  fireEvent.click(screen.getByRole("button", { name: /Mejorar mi plan/ }));
+  assert.equal(clicks, 1);
+});
+
+test("PlanLock: un empleado no ve el botón, solo que se lo pida al Dueño", () => {
+  render(<PlanLock feature="Proveedores" currentPlan={planFor("basico")} isOwner={false} onUpgrade={() => {}} />);
+  assert.equal(screen.queryByRole("button"), null);
+  assert.match(screen.getByRole("region").textContent, /Pídele al Dueño/);
+});
+
+test("el selector de plan lista Almacén y Proveedores como no incluidos en Básico", () => {
+  render(<PlanPicker value="basico" onChange={() => {}} />);
+  const [basico, completo] = screen.getAllByRole("radio");
+  assert.match(basico.textContent, /Sin módulo Almacén/); assert.match(basico.textContent, /Sin módulo Proveedores/);
+  assert.match(completo.textContent, /Módulo Proveedores/);
 });

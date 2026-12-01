@@ -42,7 +42,7 @@ export default function TermsPage() {
 
       <H2>5. Plan, precios y pagos</H2>
       <UL>
-        <li>El plan es mensual y cada pago otorga {PLAN_DAYS} días de acceso. Si pagas antes de que venza tu plan, los {PLAN_DAYS} días se suman a los que te queden.</li>
+        <li>El plan es mensual y cada pago otorga {PLAN_DAYS} días de acceso. Si pagas antes de que venza tu plan, los {PLAN_DAYS} días se suman a los que te queden. Si al pagar cambias de plan, los días que te queden se convierten al precio del plan nuevo (al subir de plan quedan menos días; al bajar, más) y a eso se suman los {PLAN_DAYS} días del pago.</li>
         <li>
           Planes vigentes (pago mensual con tarjeta o Yape mediante Culqi; el servicio se ofrece a empresas registradas en Perú):
           <ul className="list-disc pl-5 mt-1">

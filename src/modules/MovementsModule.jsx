@@ -21,6 +21,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { formatMoney } from "../utils/currency";
 import { getSellablePresentations, findPresentationByCode } from "../utils/packaging";
 import { groupLotsByProduct, getExpiryStatus, getExpiryBadgeClass } from "../utils/expiry";
+import { planFor } from "../config/plans";
 import { logError } from "../utils/logger";
 import { SunatOptions, SunatResult } from "../components/SunatEmitBox";
 import { emitEinvoice, openEinvoicePdf, getEinvoiceStatus } from "../services/sunat";
@@ -30,9 +31,11 @@ import { emitEinvoice, openEinvoicePdf, getEinvoiceStatus } from "../services/su
 // ══════════════════════════════════════════════════════════════════════════════
 const MovementsModule = ({
   companyId, userName, canPurchase, canSell, canViewFinance, billing,
-  products, loadingProducts: loadingP, warehouseMovements, supplierSales, expiryLots = [],
+  products, loadingProducts: loadingP, warehouseMovements, supplierSales, expiryLots = [], plan = null,
 }) => {
   const { companyCurrency } = useAuth();
+  // Plan Básico: sin avisos de vencimiento (las fechas se siguen mostrando como dato).
+  const smartAlerts = (plan || planFor()).smartAlerts;
   const currencySymbol = companyCurrency.currencySymbol;
   // "products", "warehouseMovements" y "supplierSales" YA NO se suscriben
   // acá — llegan como prop desde InventorySystem.jsx (compartidas también
@@ -553,13 +556,13 @@ const MovementsModule = ({
                             {itemLots.map(lot => {
                               const { status, days } = getExpiryStatus(lot.expiryDate);
                               const dateLabel = new Date(`${lot.expiryDate}T12:00:00`).toLocaleDateString("es-PE");
-                              const flag = status === "expired" ? " · vencido" : status === "soon" ? ` · ${days}d` : "";
+                              const flag = !smartAlerts ? "" : status === "expired" ? " · vencido" : status === "soon" ? ` · ${days}d` : "";
                               return <option key={lot.id} value={lot.id}>{dateLabel}{flag}</option>;
                             })}
                           </select>
                         </div>
                       ) : itemLots.length === 1 ? (
-                        <span className={`inline-flex items-center gap-1 mt-1.5 px-1.5 py-0.5 rounded text-[10px] font-semibold border ${getExpiryBadgeClass(getExpiryStatus(itemLots[0].expiryDate).status)}`}>
+                        <span className={`inline-flex items-center gap-1 mt-1.5 px-1.5 py-0.5 rounded text-[10px] font-semibold border ${smartAlerts ? getExpiryBadgeClass(getExpiryStatus(itemLots[0].expiryDate).status) : "bg-slate-700/40 text-slate-300 border-slate-600"}`}>
                           Caduca: {new Date(`${itemLots[0].expiryDate}T12:00:00`).toLocaleDateString("es-PE")}
                         </span>
                       ) : null}

@@ -9,9 +9,9 @@ import { planFor } from "../../src/config/plans.js";
 
 afterEach(cleanup);
 const prod = (n) => ({ id: `p${n}`, name: `Prod ${n}`, sku: String(n).padStart(3, "0"), stock: 5, minStock: 1, price: 1, cost: 0, category: "", presentations: [] });
-const mount = (n, plan) => render(
+const mount = (n, plan, expiryLots = []) => render(
   <InventoryModule companyId="c1" userName="Ana" canCreate canEdit canDelete canViewFinance canManageWarehouse={false}
-    products={Array.from({ length: n }, (_, i) => prod(i + 1))} loadingProducts={false} locations={[]} warehouseProducts={[]} expiryLots={[]} plan={plan} />
+    products={Array.from({ length: n }, (_, i) => prod(i + 1))} loadingProducts={false} locations={[]} warehouseProducts={[]} expiryLots={expiryLots} plan={plan} />
 );
 const addBtn = () => screen.getByRole("button", { name: /Producto$/ });
 
@@ -54,4 +54,33 @@ test("Básico al tope: la ventana de Importar sigue abriendo (el rechazo por fil
   mount(200, planFor("basico"));
   fireEvent.click(screen.getByRole("button", { name: /Importar.*Inventario/ }));
   assert.ok(screen.getByText(/Importar productos a Inventario desde Excel/));
+});
+
+// ── Avisos de vencimiento: solo en Completo ──────────────────────────────────
+const dayStr = (offset) => { const d = new Date(Date.now() + offset * 864e5); return d.toISOString().slice(0, 10); };
+const lot = (productId, offset) => ({ id: `l-${productId}`, productId, catalog: "inventario", expiryDate: dayStr(offset), entryDate: "", qty: 1 });
+
+test("Completo: la tabla muestra el aviso de vencimiento", () => {
+  mount(2, planFor("completo"), [lot("p1", -3), lot("p2", 2)]);
+  assert.ok(screen.getByText(/Vencido hace/));
+  assert.ok(screen.getByText(/Vence en 2d/));
+});
+
+test("Básico: no hay avisos de vencimiento en ningún lado de Inventario, ni en el detalle del producto", () => {
+  mount(2, planFor("basico"), [lot("p1", -3), lot("p2", 2)]);
+  assert.equal(screen.queryByText(/Vencido hace|Vence en|Vence hoy|Vence mañana/), null);
+  fireEvent.click(screen.getByText("Prod 1"));
+  assert.ok(screen.getByText("Fechas de caducidad"), "la fecha sigue visible como dato");
+  assert.equal(screen.queryByText(/Vencido hace|Vence en|Vence hoy|Vence mañana/), null);
+});
+
+test("Básico: stock bajo y agotado siguen visibles", () => {
+  render(
+    <InventoryModule companyId="c1" userName="Ana" canCreate canEdit canDelete canViewFinance canManageWarehouse={false}
+      products={[{ ...prod(1), stock: 0, status: "Agotado" }, { ...prod(2), stock: 1, minStock: 3, status: "Stock Bajo" }]}
+      loadingProducts={false} locations={[]} warehouseProducts={[]} expiryLots={[]} plan={planFor("basico")} />
+  );
+  const rows = screen.getAllByRole("row");
+  assert.ok(rows.some((r) => /Prod 1/.test(r.textContent) && /Agotado/.test(r.textContent)));
+  assert.ok(rows.some((r) => /Prod 2/.test(r.textContent) && /Stock Bajo/.test(r.textContent)));
 });

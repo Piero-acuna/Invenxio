@@ -8,7 +8,7 @@
 --      pendientes regalaba 10 días a la pasarela (se perdían).
 --   c) culqi-charge no comprobaba que la empresa fuera de Perú, y el dueño
 --      puede editar companies.country / payment_gateway / currency_code
---      (companies_update = is_owner) justo antes de pagar → pagar S/ 1.50
+--      (companies_update = is_owner) justo antes de pagar → pagar S/ 62.99
 --      en vez de US$ 39.99.
 -- HALLAZGO #7 — grant-access:
 --   • sobrescribía paid_until con ahora + N (podía ACORTAR un plan pagado) y

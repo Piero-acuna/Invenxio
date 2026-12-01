@@ -55,6 +55,9 @@ const InventoryModule = ({
   const maxProducts = (plan || planFor()).maxProducts;
   const productsRoom = maxProducts == null ? null : Math.max(0, maxProducts - products.length);
   const productLimitReached = productsRoom === 0;
+  // Plan Básico: solo se avisa de stock bajo y agotado. Los avisos de vencimiento ("Vencido", "Por vencer") son del
+  // plan Completo; las fechas de caducidad siguen visibles como dato.
+  const smartAlerts = (plan || planFor()).smartAlerts;
   const currencySymbol = companyCurrency.currencySymbol;
   // "products" y "suppliers" YA NO se suscriben acá — llegan como prop
   // desde InventorySystem.jsx (compartidos también con el Dashboard), en
@@ -674,7 +677,7 @@ const InventoryModule = ({
                         <div className="w-7 h-7 rounded-lg bg-slate-700 flex items-center justify-center flex-shrink-0"><Package size={13} className="text-slate-400" /></div>
                         <div className="min-w-0">
                           <span className="block text-slate-200 font-medium group-hover:text-amber-400 transition-colors truncate">{p.name}</span>
-                          {getExpiryLabel(expirySummary) && (
+                          {smartAlerts && getExpiryLabel(expirySummary) && (
                             <span className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold border mt-0.5 ${getExpiryBadgeClass(expirySummary.status)}`}>
                               {getExpiryLabel(expirySummary)}
                             </span>
@@ -809,9 +812,11 @@ const InventoryModule = ({
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
                             {lot.qty != null && lot.qty !== "" && <span className="text-[11px] text-slate-400 font-mono">{lot.qty}{selectedProduct.unitType === "peso" ? " kg" : " und"}</span>}
-                            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${getExpiryBadgeClass(st.status)}`}>
-                              {getExpiryLabel(st)}
-                            </span>
+                            {smartAlerts && (
+                              <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${getExpiryBadgeClass(st.status)}`}>
+                                {getExpiryLabel(st)}
+                              </span>
+                            )}
                           </div>
                         </div>
                       );
@@ -822,7 +827,7 @@ const InventoryModule = ({
 
               <div className="bg-slate-800/40 rounded-lg p-3 border border-slate-700/50 flex items-center gap-2 flex-wrap">
                 <StatusBadge status={selectedProduct.status} />
-                {getExpiryLabel(selectedExpirySummary) && (
+                {smartAlerts && getExpiryLabel(selectedExpirySummary) && (
                   <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${getExpiryBadgeClass(selectedExpirySummary.status)}`}>
                     {getExpiryLabel(selectedExpirySummary)}
                   </span>
