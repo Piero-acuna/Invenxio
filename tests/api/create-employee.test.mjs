@@ -100,10 +100,18 @@ test("Completo: con 3 sí se puede crear el empleado número 4", async () => {
   assert.equal((await call(body())).statusCode, 200);
 });
 
-test("Básico: solo la cuenta Dueño → 403 sin crear nada, aunque no haya empleados", async () => {
+test("Básico: el primer empleado sí se registra (Dueño + 1)", async () => {
   subTier = "basico"; employeeCount = 0;
+  assert.equal((await call(body())).statusCode, 200);
+  assert.equal(created.length, 1);
+});
+
+test("Básico: con 1 empleado activo el segundo se rechaza con 409, sin crear nada, y sugiere el plan Completo", async () => {
+  subTier = "basico"; employeeCount = 1;
   const res = await call(body());
-  assert.equal(res.statusCode, 403); assert.match(res.body.error, /plan Básico es solo para la cuenta del Dueño/);
+  assert.equal(res.statusCode, 409);
+  assert.match(res.body.error, /plan Básico permite hasta 1 empleado activo \(2 usuarios contando al Dueño\)/);
+  assert.match(res.body.error, /plan Completo/);
   assert.equal(created.length, 0); assert.equal(inserted.length, 0);
 });
 

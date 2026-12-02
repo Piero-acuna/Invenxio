@@ -96,10 +96,14 @@ test("Completo: hasta 3 ubicaciones; la cuarta se rechaza", async () => {
   await q(`insert into public.warehouse_products(company_id,name) values ($1,'Arroz')`, [c]);   // el Almacén sí funciona
 });
 
-test("Básico: solo la cuenta Dueño (ningún empleado)", async () => {
+test("Básico: Dueño + 1 empleado (0062); el segundo se rechaza con mensaje claro; desactivar al actual libera el lugar", async () => {
   const b = await company("basico");
-  await fails(() => employee(b), /solo para la cuenta del Dueño/);
-  assert.equal(await count("users", b), 1);
+  const first = await employee(b);
+  await fails(() => employee(b), /Tu plan Básico permite hasta 1 empleado activo \(2 usuarios contando al Dueño\)/);
+  assert.equal(await count("users", b), 2);
+  await q(`update public.users set active=false where id=$1`, [first]);
+  await employee(b);                                       // ya hay lugar
+  await fails(() => q(`update public.users set active=true where id=$1`, [first]), /hasta 1 empleado activo/);
 });
 
 test("Completo: Dueño + 4 empleados activos; el quinto se rechaza; desactivar uno libera el lugar; reactivar respeta el tope", async () => {
@@ -137,7 +141,7 @@ test("plan_change_blockers: solo evalúa cuando el plan cambia y explica qué fa
   const b = (await q(`select public.plan_change_blockers($1,'basico') r`, [c]))[0].r;
   assert.deepEqual(b.map((x) => x.code).sort(), ["employees", "products", "warehouse"]);
   assert.match(b.find((x) => x.code === "products").message, /Tienes 250 productos y el plan Básico permite 200\. Elimina 50/);
-  assert.match(b.find((x) => x.code === "employees").message, /2 empleados activos/);
+  assert.match(b.find((x) => x.code === "employees").message, /Tienes 2 empleados activos y el plan Básico permite 1\. Desactiva 1 para poder cambiar/);
   assert.deepEqual((await q(`select public.plan_change_blockers($1,'completo') r`, [c]))[0].r, [], "mismo plan: nada que comprobar");
   await fails(() => q(`select public.plan_change_blockers($1,'oro')`, [c]), /Plan desconocido/);
 });

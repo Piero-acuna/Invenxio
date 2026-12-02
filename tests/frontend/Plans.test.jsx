@@ -116,11 +116,33 @@ test("Mis Datos muestra el plan actual y su precio", () => {
   assert.match(screen.getByTestId("current-plan").textContent, /Básico.*62\.99/);
 });
 
-test("Básico: la pestaña Equipo explica que es solo del Dueño y no deja registrar", () => {
+test("Básico sin empleados: deja registrar el primero (Dueño + 1)", () => {
   panel({ plan: planFor("basico") });
   openTeam();
-  assert.match(screen.getByRole("note").textContent, /solo la cuenta del Dueño/);
+  assert.equal(screen.queryByRole("note"), null);
+  assert.equal(registerBtn().disabled, false);
+});
+
+test("Básico con 1 empleado activo: límite alcanzado, sugiere el plan Completo y no deja registrar", () => {
+  panel({ plan: planFor("basico"), employees: [emp(1)] });
+  openTeam();
+  const note = screen.getByRole("note").textContent;
+  assert.match(note, /límite del plan Básico: 1 empleado activo/);
+  assert.match(note, /plan Completo \(hasta 4 empleados\)/);
   assert.equal(registerBtn().disabled, true);
+});
+
+test("Básico: un empleado desactivado no ocupa el lugar", () => {
+  panel({ plan: planFor("basico"), employees: [emp(1, false)] });
+  openTeam();
+  assert.equal(registerBtn().disabled, false);
+});
+
+test("el selector de plan muestra los usuarios de cada plan", () => {
+  render(<PlanPicker value="basico" onChange={() => {}} />);
+  const [basico, completo] = screen.getAllByRole("radio");
+  assert.match(basico.textContent, /2 usuarios \(Dueño \+ 1 empleado\)/);
+  assert.match(completo.textContent, /5 usuarios \(Dueño \+ 4 empleados\)/);
 });
 
 test("Completo con 4 empleados activos: límite alcanzado, no deja registrar el quinto", () => {

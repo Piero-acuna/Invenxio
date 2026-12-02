@@ -119,8 +119,8 @@ export default async function handler(req, res) {
       return res.status(403).json({ ok: false, error: "No puedes registrar empleados hasta renovar tu suscripción." });
     }
 
-    // Empleados ACTIVOS permitidos por el plan (src/config/plans.js): Básico 0 (solo la cuenta Dueño), Completo 4.
-    // El respaldo duro está en la base (0058, enforce_max_employees): este chequeo da el mensaje claro antes de crear nada.
+    // Empleados ACTIVOS permitidos por el plan (src/config/plans.js): Básico 1 (Dueño + 1 empleado), Completo 4.
+    // El respaldo duro está en la base (0058/0062, enforce_max_employees): este chequeo da el mensaje claro antes de crear nada.
     const plan = planFor(subscription?.tier);
     const maxEmployees = plan.maxEmployees;
     if (maxEmployees === 0) {
@@ -131,7 +131,7 @@ export default async function handler(req, res) {
       .eq("company_id", companyId).eq("role", "empleado").eq("active", true);
     if (countErr) throw countErr;
     if ((activeEmployees ?? 0) >= maxEmployees) {
-      return res.status(409).json({ ok: false, error: `Tu plan ${plan.name} permite hasta ${maxEmployees} empleados activos (${maxEmployees + 1} usuarios contando al Dueño). Desactiva a alguno para registrar otro.` });
+      return res.status(409).json({ ok: false, error: `Tu plan ${plan.name} permite hasta ${maxEmployees} ${maxEmployees === 1 ? "empleado activo" : "empleados activos"} (${maxEmployees + 1} usuarios contando al Dueño). Desactiva ${maxEmployees === 1 ? "al actual" : "a alguno"} para registrar otro${plan.id === "basico" ? ", o pasa al plan Completo (hasta 4 empleados)" : ""}.` });
     }
 
     // 1. Cuenta de Auth del empleado.

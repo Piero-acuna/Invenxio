@@ -442,7 +442,7 @@ function EquipoTab({
         </p>
       ) : atLimit ? (
         <p role="note" className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-2">
-          Llegaste al límite del plan {limits.name}: {limits.maxEmployees} empleados activos (además del Dueño). Desactiva a alguien para registrar otro.
+          Llegaste al límite del plan {limits.name}: {limits.maxEmployees} {limits.maxEmployees === 1 ? "empleado activo" : "empleados activos"} (además del Dueño). Desactiva {limits.maxEmployees === 1 ? "al actual" : "a alguien"} para registrar otro{limits.id === "basico" ? `, o pasa al plan Completo (hasta ${planFor("completo").maxEmployees} empleados) desde Mis Datos → Suscripción` : ""}.
         </p>
       ) : null}
       {!showForm ? (

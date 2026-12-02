@@ -16,9 +16,9 @@
 
 export const LEGAL = {
   brand: "Invenxio",
-  razonSocial: "Piero Acuña",
+  razonSocial: "Piero Alessandro Acuña Llontop",
   ruc: "10732019494",
-  domicilio: "Chiclayo, Lambayeque, Perú",
+  domicilio: "heraldos negros, Chiclayo, Lambayeque, Perú",
   email: "llontopalessandro@gmail.com",
   telefono: "938431397",
   /** Ciudad cuyos tribunales se indican en los Términos. */
