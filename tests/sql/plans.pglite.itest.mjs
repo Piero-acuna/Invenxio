@@ -245,3 +245,39 @@ test("0060: Básico no puede crear proveedores ni ventas a proveedor; Completo s
   await mkSupplier(c);                                         // al volver a Completo, de nuevo
   assert.equal(await count("suppliers", c), 2);
 });
+
+test("0061: los días de prueba que quedan se suman al primer pago (en cualquier plan)", async () => {
+  for (const plan of ["completo", "basico"]) {
+    const c = await company();
+    await q(`update public.subscriptions set trial_ends_at = now() + interval '5 days' where company_id=$1`, [c]);
+    await pay(c, `trial_${plan}`, plan);
+    const d = await daysLeft(c);
+    assert.ok(Math.abs(d - 35) < 0.05, `${plan}: 5 de prueba + 30 pagados, quedaron ${d.toFixed(2)}`);
+    const flag = (await q(`select details->>'trial_days_added' f from public.subscription_audit where company_id=$1 and action='payment_applied'`, [c]))[0].f;
+    assert.equal(flag, "true");
+  }
+});
+
+test("0061: una prueba ya vencida no suma, y a partir del segundo pago no se vuelve a sumar", async () => {
+  const c = await company();
+  await q(`update public.subscriptions set trial_ends_at = now() - interval '3 days' where company_id=$1`, [c]);
+  await pay(c, "tv_1", "completo");
+  assert.ok(Math.abs(await daysLeft(c) - 30) < 0.05, "prueba vencida: solo los 30 pagados");
+  const c2 = await company();
+  await q(`update public.subscriptions set trial_ends_at = now() + interval '5 days' where company_id=$1`, [c2]);
+  await pay(c2, "tv_2a", "completo"); await pay(c2, "tv_2b", "completo");
+  assert.ok(Math.abs(await daysLeft(c2) - 65) < 0.05, "5 + 30 + 30, la prueba se cuenta una sola vez");
+});
+
+test("seguridad: toda tabla pública tiene RLS y ninguna función SECURITY DEFINER la puede ejecutar anon", async () => {
+  const noRls = await q(`select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace
+                         where n.nspname='public' and c.relkind='r' and not c.relrowsecurity`);
+  assert.deepEqual(noRls, [], "tablas sin RLS");
+  const anon = await q(`select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+                        where n.nspname='public' and p.prosecdef and has_function_privilege('anon', p.oid, 'execute')`);
+  assert.deepEqual(anon, [], "funciones SECURITY DEFINER ejecutables por anon");
+  const noPath = await q(`select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+                          where n.nspname='public' and p.prosecdef
+                            and not exists (select 1 from unnest(coalesce(p.proconfig,'{}')) c where c like 'search_path=%')`);
+  assert.deepEqual(noPath, [], "SECURITY DEFINER sin search_path fijo");
+});

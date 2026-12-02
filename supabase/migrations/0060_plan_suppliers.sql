@@ -41,3 +41,6 @@ drop trigger if exists supplier_sales_plan_limit on public.supplier_sales;
 create trigger supplier_sales_plan_limit
   before insert on public.supplier_sales
   for each row execute function public.enforce_plan_suppliers();
+
+-- Función de trigger: no debe poder ejecutarla nadie desde la API (se me pasó el revoke en la primera versión).
+revoke all on function public.enforce_plan_suppliers() from public, anon, authenticated;
