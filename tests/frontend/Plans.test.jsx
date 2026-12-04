@@ -207,6 +207,20 @@ test("las filas inválidas no gastan cupo", () => {
   assert.deepEqual(res.map((r) => r.ok), [false, true, false]);
 });
 
+// ── Importación de Almacén con tope ──────────────────────────────────────────
+import { parseWarehouseProductImportRows } from "../../src/modules/inventory/productImport.js";
+const whRows = (n) => Array.from({ length: n }, (_, i) => ({ "Nombre": `W${i}`, "Unidades por Empaque": 12, "Ubicación": "A" }));
+test("la importación de Almacén respeta el cupo del plan y no gasta cupo en filas inválidas", () => {
+  const locations = [{ id: "l1", name: "A" }];
+  const res = parseWarehouseProductImportRows(whRows(4), { warehouseProducts: [], nextWhSku: "001", locations, maxNew: 2 });
+  assert.equal(res.filter((r) => r.ok).length, 2);
+  assert.match(res[3].error, /límite de productos de Almacén/);
+  const none = parseWarehouseProductImportRows(whRows(2), { warehouseProducts: [], nextWhSku: "001", locations, maxNew: 0 });
+  assert.deepEqual(none.map((r) => r.ok), [false, false]);
+  const free = parseWarehouseProductImportRows(whRows(2), { warehouseProducts: [], nextWhSku: "001", locations });
+  assert.equal(free.length, 2);
+});
+
 // ── Términos ─────────────────────────────────────────────────────────────────
 test("los Términos listan los dos planes con su precio", () => {
   render(<TermsPage />);

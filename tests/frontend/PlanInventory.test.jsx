@@ -56,6 +56,32 @@ test("Básico al tope: la ventana de Importar sigue abriendo (el rechazo por fil
   assert.ok(screen.getByText(/Importar productos a Inventario desde Excel/));
 });
 
+// ── Límite de productos de Almacén (Completo: 300) ───────────────────────────
+const wh = (n) => Array.from({ length: n }, (_, i) => ({ id: `w${i}`, name: `W${i}`, sku: `W${i}`, packQty: 1, unitType: "unidad" }));
+const mountWh = (n) => render(
+  <InventoryModule companyId="c1" userName="Ana" canCreate canEdit canDelete canViewFinance canManageWarehouse
+    products={[]} loadingProducts={false} locations={[{ id: "l1", name: "A", type: "Zona" }]} warehouseProducts={wh(n)} expiryLots={[]} plan={planFor("completo")} />
+);
+test("Completo con 250 productos de Almacén: sin aviso", () => {
+  mountWh(250);
+  assert.equal(screen.queryByTestId("warehouse-limit-note"), null);
+});
+test("Completo con 290: avisa cuántos le quedan", () => {
+  mountWh(290);
+  assert.match(screen.getByTestId("warehouse-limit-note").textContent, /te quedan 10/);
+});
+test("Completo con 300 en el Almacén: no se puede elegir destino Almacén y el aviso lo explica", () => {
+  mountWh(300);
+  assert.match(screen.getByTestId("warehouse-limit-note").textContent, /300 de 300 productos en el Almacén/);
+  fireEvent.click(addBtn());
+  assert.equal(screen.getByRole("button", { name: /📦 Almacén/ }).disabled, true);
+});
+test("Completo con 299: todavía se puede elegir Almacén", () => {
+  mountWh(299);
+  fireEvent.click(addBtn());
+  assert.equal(screen.getByRole("button", { name: /📦 Almacén/ }).disabled, false);
+});
+
 // ── Avisos de vencimiento: solo en Completo ──────────────────────────────────
 const dayStr = (offset) => { const d = new Date(Date.now() + offset * 864e5); return d.toISOString().slice(0, 10); };
 const lot = (productId, offset) => ({ id: `l-${productId}`, productId, catalog: "inventario", expiryDate: dayStr(offset), entryDate: "", qty: 1 });

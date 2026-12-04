@@ -9,6 +9,7 @@
 //   maxProducts   tope de productos en tienda (null = ilimitado)
 //   warehouse     ¿incluye el módulo Almacén?
 //   suppliers     ¿incluye el módulo Proveedores? (migración 0060)
+//   maxWarehouseProducts  productos de Almacén permitidos (0 = sin Almacén; migración 0063)
 //   maxLocations  ubicaciones del Almacén (0 si no incluye Almacén)
 //   maxEmployees  empleados ACTIVOS además del Dueño (0 = solo la cuenta Dueño; migración 0062: Básico 1)
 //   smartAlerts   alertas de vencimiento y de almacén además de "stock bajo / agotado"
@@ -24,6 +25,7 @@ export const PLANS = Object.freeze({
     warehouse: false,
     suppliers: false,
     maxLocations: 0,
+    maxWarehouseProducts: 0,
     maxEmployees: 1,          // 2 usuarios en total contando al Dueño
     smartAlerts: false,
     invoicing: true,
@@ -36,6 +38,7 @@ export const PLANS = Object.freeze({
     warehouse: true,
     suppliers: true,
     maxLocations: 3,
+    maxWarehouseProducts: 300,
     maxEmployees: 4,          // 5 usuarios en total contando al Dueño
     smartAlerts: true,
     invoicing: true,
@@ -60,7 +63,7 @@ export function planFeatureLines(id) {
   const p = planFor(id);
   return [
     p.maxProducts == null ? "Productos ilimitados" : `Hasta ${p.maxProducts} productos en tienda`,
-    p.warehouse ? `Módulo Almacén (${p.maxLocations} ubicaciones)` : "Sin módulo Almacén",
+    p.warehouse ? `Módulo Almacén (${p.maxLocations} ubicaciones, hasta ${p.maxWarehouseProducts} productos)` : "Sin módulo Almacén",
     p.suppliers ? "Módulo Proveedores" : "Sin módulo Proveedores",
     p.smartAlerts ? "Todas las alertas inteligentes" : "Alertas de stock bajo y agotados",
     p.maxEmployees === 0 ? "Solo la cuenta del Dueño" : `${p.maxEmployees + 1} usuarios (Dueño + ${p.maxEmployees} ${p.maxEmployees === 1 ? "empleado" : "empleados"})`,

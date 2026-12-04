@@ -58,6 +58,10 @@ const InventoryModule = ({
   // Plan Básico: solo se avisa de stock bajo y agotado. Los avisos de vencimiento ("Vencido", "Por vencer") son del
   // plan Completo; las fechas de caducidad siguen visibles como dato.
   const smartAlerts = (plan || planFor()).smartAlerts;
+  // Tope de productos de Almacén (Completo: 300). Quien ya lo supera conserva lo suyo pero no agrega más.
+  const maxWhProducts = (plan || planFor()).maxWarehouseProducts;
+  const whRoom = Math.max(0, maxWhProducts - warehouseProducts.length);
+  const whLimitReached = canManageWarehouse && whRoom === 0;
   const currencySymbol = companyCurrency.currencySymbol;
   // "products" y "suppliers" YA NO se suscriben acá — llegan como prop
   // desde InventorySystem.jsx (compartidos también con el Dashboard), en
@@ -308,6 +312,7 @@ const InventoryModule = ({
   const handleAddProduct = async () => {
     if (!newProd.name) return;
     if (newProd.destino !== "almacen" && productLimitReached) { setSaveError("Llegaste al límite de productos de tu plan. Pasa al plan Completo para agregar más."); return; }
+    if (newProd.destino === "almacen" && whLimitReached) { setSaveError(`Llegaste al límite de ${maxWhProducts} productos de Almacén de tu plan. Elimina alguno para agregar más.`); return; }
     if (newProd.destino === "almacen") {
       // ── Producto nuevo → SOLO Almacén (catálogo independiente) ────────
       // Jerarquía de 3 niveles: Caja → Packs → Unidades. El Dueño indica
@@ -604,6 +609,14 @@ const InventoryModule = ({
           {productLimitReached
             ? `Llegaste al límite de tu plan: ${products.length} de ${maxProducts} productos en tienda. Tus productos siguen intactos; para agregar más pasa al plan Completo (Panel → Mis Datos → Suscripción).`
             : `Tu plan permite ${maxProducts} productos en tienda: te quedan ${productsRoom}.`}
+        </p>
+      )}
+
+      {canManageWarehouse && canCreate && warehouseProducts.length >= maxWhProducts - 20 && (
+        <p role="note" data-testid="warehouse-limit-note" className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-2">
+          {whLimitReached
+            ? `Llegaste al límite de tu plan: ${warehouseProducts.length} de ${maxWhProducts} productos en el Almacén. Tus productos siguen intactos; para agregar más elimina alguno.`
+            : `Tu plan permite ${maxWhProducts} productos en el Almacén: te quedan ${whRoom}.`}
         </p>
       )}
 
@@ -950,9 +963,9 @@ const InventoryModule = ({
                     }`}>
                     📋 Inventario
                   </button>
-                  <button type="button" disabled={!canManageWarehouse}
+                  <button type="button" disabled={!canManageWarehouse || whLimitReached}
                     onClick={() => { setNewProd(p => ({ ...p, destino: "almacen", sku: nextWhSku })); setSaveError(""); }}
-                    title={!canManageWarehouse ? "No tienes permiso para gestionar Almacén" : undefined}
+                    title={!canManageWarehouse ? "No tienes permiso para gestionar Almacén" : whLimitReached ? `Llegaste al límite de ${maxWhProducts} productos de Almacén` : undefined}
                     className={`flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-semibold border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                       newProd.destino === "almacen"
                         ? "bg-amber-500 border-amber-500 text-slate-900"
@@ -1561,7 +1574,7 @@ const InventoryModule = ({
           templateFilename="Invenxio_Plantilla_Almacen"
           templateHeaders={WAREHOUSE_IMPORT_HEADERS}
           templateExample={WAREHOUSE_IMPORT_EXAMPLE}
-          parseRows={(rows) => parseWarehouseProductImportRows(rows, { warehouseProducts, nextWhSku, locations })}
+          parseRows={(rows) => parseWarehouseProductImportRows(rows, { warehouseProducts, nextWhSku, locations, maxNew: whRoom })}
           onImportRow={(values) => importWarehouseRow(companyId, userName, values)}
           itemNoun="productos de almacén"
         />

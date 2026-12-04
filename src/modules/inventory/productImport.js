@@ -294,7 +294,19 @@ export async function importInventoryRow(companyId, userName, values) {
 // ── Importar Excel → Almacén (independiente del de Inventario) ─────────
 // "Ubicación" tiene que coincidir con el NOMBRE de una ubicación ya
 // creada en Almacén → Mapa — acá no se crean ubicaciones nuevas.
-export function parseWarehouseProductImportRows(rawRows, { warehouseProducts, nextWhSku, locations }) {
+export function parseWarehouseProductImportRows(rawRows, { warehouseProducts, nextWhSku, locations, maxNew = null }) {
+  const rows = parseWarehouseRows(rawRows, { warehouseProducts, nextWhSku, locations });
+  if (maxNew == null) return rows;
+  // Tope de productos de Almacén del plan: solo entran las primeras filas válidas que quepan.
+  let room = Math.max(0, maxNew);
+  return rows.map((r) => {
+    if (!r.ok) return r;
+    if (room > 0) { room -= 1; return r; }
+    return { ok: false, label: r.label, error: "Llegaste al límite de productos de Almacén de tu plan. Elimina alguno para agregar más." };
+  });
+}
+
+function parseWarehouseRows(rawRows, { warehouseProducts, nextWhSku, locations }) {
   const existingSkus = new Set(warehouseProducts.map(p => (p.sku || "").trim().toLowerCase()).filter(Boolean));
   let autoSkuCounter = parseInt(nextWhSku, 10);
   const usedInBatch = new Set();

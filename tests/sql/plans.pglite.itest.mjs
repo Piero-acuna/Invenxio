@@ -63,6 +63,7 @@ test("plan_limit en SQL coincide con src/config/plans.js", async () => {
     assert.equal(await sql("locations"), p.maxLocations, `${p.id} ubicaciones`);
     assert.equal(await sql("employees"), p.maxEmployees, `${p.id} empleados`);
     assert.equal(await sql("suppliers"), p.suppliers ? null : 0, `${p.id} proveedores`);
+    assert.equal(await sql("warehouse_products"), p.maxWarehouseProducts, `${p.id} productos de almacén`);
   }
   assert.equal((await q(`select public.plan_limit('raro','employees') v`))[0].v, PLANS.completo.maxEmployees, "plan desconocido = completo");
 });
@@ -284,4 +285,26 @@ test("seguridad: toda tabla pública tiene RLS y ninguna función SECURITY DEFIN
                           where n.nspname='public' and p.prosecdef
                             and not exists (select 1 from unnest(coalesce(p.proconfig,'{}')) c where c like 'search_path=%')`);
   assert.deepEqual(noPath, [], "SECURITY DEFINER sin search_path fijo");
+});
+
+test("0063: Almacén admite hasta 300 productos; el 301 se rechaza; eliminar uno libera el lugar; el tope es por empresa", async () => {
+  const c = await company("completo");
+  const other = await company("completo");
+  await q(`insert into public.warehouse_products(company_id,name) select $1, 'P'||g from generate_series(1,300) g`, [c]);
+  assert.equal(await count("warehouse_products", c), 300);
+  await fails(() => q(`insert into public.warehouse_products(company_id,name) values ($1,'P301')`, [c]), /hasta 300 productos en el Almacén/);
+  await q(`insert into public.warehouse_products(company_id,name) values ($1,'Otra empresa')`, [other]);   // otra empresa, sin efecto
+  await q(`delete from public.warehouse_products where id = (select id from public.warehouse_products where company_id=$1 limit 1)`, [c]);
+  await q(`insert into public.warehouse_products(company_id,name) values ($1,'P301')`, [c]);
+  assert.equal(await count("warehouse_products", c), 300);
+});
+
+test("0063: quien ya tenía más de 300 en el Almacén los conserva y puede renovar, pero no agregar", async () => {
+  const c = await company("completo");
+  await q(`alter table public.warehouse_products disable trigger warehouse_products_plan_limit`);
+  await q(`insert into public.warehouse_products(company_id,name) select $1, 'P'||g from generate_series(1,320) g`, [c]);
+  await q(`alter table public.warehouse_products enable trigger warehouse_products_plan_limit`);
+  await fails(() => q(`insert into public.warehouse_products(company_id,name) values ($1,'Nuevo')`, [c]), /hasta 300 productos/);
+  assert.equal((await pay(c, "wh_renew", "completo"))[0].r.tier, "completo");
+  assert.equal(await count("warehouse_products", c), 320, "no se borra nada");
 });
